@@ -2,12 +2,12 @@
 import { useEffect, useRef, useState } from 'react'
 import {
   AudioLines,
+  ArrowRightLeft,
   BookOpen,
   Check,
   ChevronDown,
   Copy,
   Download,
-  ExternalLink,
   Headphones,
   KeyRound,
   LoaderCircle,
@@ -38,13 +38,16 @@ import {
   type ServerStatus,
 } from './connections'
 import { Wave } from './wave'
-import type { translateBailianClip } from '../lib/voice-service'
+import type { TargetLanguage, Translation, translateDirect } from '../lib/voice-service'
+import { transcribeXfyun } from '../lib/xfyun-stream'
+import { isPutianVoice, recordingFor } from '../lib/putian-playback'
 
 type Result = {
   source: Engine
   status: 'clear' | 'partial' | 'unclear' | 'transcript' | 'match'
   heard: string
   mandarin: string
+  putian?: string
 }
 type Phase =
   | 'idle'
@@ -55,11 +58,10 @@ type Phase =
   | 'teaching'
 const names: Record<Engine, string> = {
   bailian: '百炼翻译',
-  xfyun: '讯飞转写',
+  xfyun: '讯飞识别',
   local: '本机常用句',
 }
-const fullEngines: Engine[] = ['bailian', 'local', 'xfyun']
-const pagesEngines: Engine[] = ['bailian', 'local']
+const engines: Engine[] = ['xfyun', 'bailian', 'local']
 const time = (s: number) => '00:' + String(Math.floor(s)).padStart(2, '0')
 const emptyPeaks: number[] = []
 const message = (err: unknown) =>
@@ -107,26 +109,29 @@ async function cloudRequest<T>(
   }
   return data as T
 }
-function useClipUrl(clip: Clip | null) {
-  const [url, setUrl] = useState('')
+function useAudioUrl(blob?: Blob | null) {
+  const [entry, setEntry] = useState<{ blob: Blob; url: string } | null>(null)
   useEffect(() => {
-    if (!clip) {
-      setUrl('')
+    if (!blob) {
+      setEntry(null)
       return
     }
-    const u = URL.createObjectURL(clip.wav)
-    setUrl(u)
+    const u = URL.createObjectURL(blob)
+    setEntry({ blob, url: u })
     return () => URL.revokeObjectURL(u)
-  }, [clip])
-  return url
+  }, [blob])
+  return entry && entry.blob === blob ? entry.url : ''
 }
 
 export default function Studio({
   directBailian,
-}: { directBailian?: typeof translateBailianClip } = {}) {
+}: { directBailian?: typeof translateDirect } = {}) {
   const pages = !!directBailian
-  const [engine, setEngine] = useState<Engine>('bailian'),
+  const [engine, setEngine] = useState<Engine>('xfyun'),
     [settings, setSettings] = useState<Cloud | null>(null)
+  const [reverse, setReverse] = useState(false),
+    [draft, setDraft] = useState(''),
+    [keepAudio, setKeepAudio] = useState(false)
   const [keys, setKeys] = useState<Credentials>({}),
     [server, setServer] = useState<ServerStatus>({
       bailian: false,
@@ -160,17 +165,27 @@ export default function Studio({
     ),
     locked = useRef(false)
   const speakRun = useRef(0)
-  const clipUrl = useClipUrl(clip)
+  const dialectPlayer = useRef<HTMLAudioElement>(null)
+  const otherDirection = useRef<{
+    engine: Engine; clip: Clip | null; draft: string
+    results: Partial<Record<Engine, Result>>; pending: string
+  }>({ engine: 'bailian', clip: null, draft: '', results: {}, pending: '' })
+  const clipUrl = useAudioUrl(clip?.wav)
   const terms = [
     ...new Set(
       [...samples].sort((a, b) => b.added - a.added).map((s) => s.text),
     ),
   ]
-  const configured = engine === 'local' || !!keys[engine] || server[engine]
   const result = results[engine]
+  const hasBailian = !!keys.bailian || server.bailian
+  const translatingTranscript = engine === 'xfyun' && !!result?.heard
+  const requiredCloud: Cloud = engine === 'xfyun' && !translatingTranscript ? 'xfyun' : 'bailian'
+  const configured = translatingTranscript ? hasBailian : engine === 'local' || !!keys[engine] || server[engine]
   const busy = phase !== 'idle',
     recording = phase === 'recording'
-  const resultText = result?.mandarin || ''
+  const resultText = (reverse ? result?.putian : result?.mandarin) || ''
+  const nativeVoice = voices.find(isPutianVoice)
+  const nativeUrl = useAudioUrl(reverse ? recordingFor(draft.trim() || result?.heard || '', samples) : null)
 
   useEffect(() => {
     let active = true
@@ -238,6 +253,7 @@ export default function Studio({
     speakRun.current++
     window.speechSynthesis?.cancel()
     player.current?.pause()
+    dialectPlayer.current?.pause()
     setSpeaking(false)
     setListening(false)
     setCopied(false)
@@ -260,6 +276,21 @@ export default function Studio({
     setEngine(next)
     setTeach(false)
     setMeaning('')
+    setKeepAudio(false)
+  }
+  function switchDirection() {
+    resetWork()
+    const next = otherDirection.current
+    otherDirection.current = { engine, clip, draft, results, pending }
+    setReverse(!reverse)
+    setEngine(next.engine)
+    setClip(next.clip)
+    setDraft(next.draft)
+    setResults(next.results)
+    setPending(next.pending)
+    setTeach(false)
+    setMeaning('')
+    setKeepAudio(false)
   }
   async function prepare(blob: Blob, id: number) {
     setPhase('decoding')
@@ -267,6 +298,7 @@ export default function Studio({
       const parsed = await readClip(blob)
       if (version.current !== id) return
       setClip(parsed)
+      setDraft('')
       setResults({})
       setPending('')
       setElapsed(parsed.seconds)
@@ -339,10 +371,12 @@ export default function Studio({
     void prepare(file, version.current)
   }
   function startTeach(text = '') {
-    resetWork()
+    if (reverse) switchDirection()
+    else resetWork()
     setEngine('local')
     setTeach(true)
     setMeaning(text)
+    setKeepAudio(false)
     recPanel.current?.scrollIntoView({ block: 'nearest' })
   }
   async function saveExample(e: React.FormEvent) {
@@ -356,13 +390,15 @@ export default function Studio({
     try {
       const text = meaning.trim(),
         print = fingerprint(clip.samples)
-      await storeSample({ id: clip.id, text, print, added: Date.now() })
+      await storeSample({ id: clip.id, text, print, added: Date.now(),
+        ...(keepAudio ? { audio: clip.wav } : {}) })
       const latest = await readSamples()
       if (id !== version.current) return
       setSamples(latest)
       setStoreError('')
       setTeach(false)
       setMeaning('')
+      setKeepAudio(false)
       setNote('已存入常用句。再录一遍，试试本机能否认出来。')
       setClip(null)
       setResults({})
@@ -376,12 +412,24 @@ export default function Studio({
       }
     }
   }
+  function translate(input: string | Blob, target: TargetLanguage, signal: AbortSignal) {
+    if (directBailian) {
+      if (!keys.bailian) throw Error('请先接入百炼。')
+      return directBailian(input, target, keys.bailian, signal)
+    }
+    return cloudRequest<Translation>('to-' + target, input, {
+      ...engineHeaders('bailian', keys),
+      'Content-Type': typeof input === 'string' ? 'text/plain' : 'audio/wav',
+    }, signal)
+  }
   async function run() {
-    if (!clip || locked.current || busy) return
+    const original = (reverse && draft.trim()) || clip?.wav
+    if (!original || locked.current || busy) return
     if (!configured) {
-      setSettings(engine)
+      setSettings(requiredCloud)
       return
     }
+    const transcript = engine === 'xfyun' ? result?.heard : ''
     stopSound()
     setError('')
     setNote('')
@@ -394,7 +442,25 @@ export default function Studio({
       if (id === version.current)
         setResults((prev) => ({ ...prev, [engine]: value }))
     }
+    const finishTranscript = async (heard: string) => {
+      if (id !== version.current) return
+      update({ source: 'xfyun', status: heard ? 'transcript' : 'unclear', heard, mandarin: '' })
+      if (!heard || !hasBailian) return
+      const translated = await translate(heard, 'mandarin', controller.signal)
+      update({ source: 'xfyun', status: translated.status, heard, mandarin: translated.text })
+    }
     try {
+      if (engine === 'bailian') {
+        const translated = await translate(original, reverse ? 'putian' : 'mandarin', controller.signal)
+        update({
+          source: engine, status: translated.status,
+          heard: typeof original === 'string' ? original : translated.heard,
+          mandarin: reverse ? '' : translated.text,
+          putian: reverse ? translated.text : undefined,
+        })
+        return
+      }
+      if (!clip) return
       if (engine === 'local') {
         const text = nearest(fingerprint(clip.samples), samples)
         update({
@@ -405,23 +471,16 @@ export default function Studio({
         })
         return
       }
-      if (directBailian) {
-        if (engine !== 'bailian' || !keys.bailian)
-          throw Error('请先接入自己的百炼账号。')
-        update(await directBailian(clip.wav, keys.bailian, controller.signal))
+      if (transcript) {
+        await finishTranscript(transcript)
+        return
+      }
+      if (pages) {
+        if (!keys.xfyun) throw Error('请先接入讯飞。')
+        await finishTranscript(await transcribeXfyun(clip.wav, keys.xfyun, controller.signal))
         return
       }
       const headers = engineHeaders(engine, keys)
-      if (engine === 'bailian') {
-        const data = await cloudRequest<Result>(
-          'bailian',
-          clip.wav,
-          { ...headers, 'Content-Type': 'audio/wav' },
-          controller.signal,
-        )
-        update(data)
-        return
-      }
       let ticket = pending
       if (!ticket) {
         const data = await cloudRequest<{ ticket: string }>(
@@ -447,7 +506,7 @@ export default function Studio({
         if (id !== version.current) return
         if (!('pending' in data)) {
           setPending('')
-          update(data)
+          await finishTranscript(data.heard)
           return
         }
       }
@@ -465,21 +524,21 @@ export default function Studio({
       }
     }
   }
-  function say(text: string) {
+  function say(text: string, dialect = false) {
     const wasSpeaking = speaking
     stopSound()
     if (wasSpeaking) return
     const synth = window.speechSynthesis
-    if (!synth) {
+    if (!synth || (dialect && !nativeVoice)) {
       setError('当前浏览器没有语音朗读功能。')
       return
     }
     const speech = new SpeechSynthesisUtterance(text),
       id = speakRun.current
-    const preferred = voices.find((v) =>
+    const preferred = dialect ? nativeVoice : voices.find((v) =>
       /^(zh[-_]CN|zh[-_]Hans|cmn)/i.test(v.lang),
     )
-    speech.lang = 'zh-CN'
+    speech.lang = dialect ? preferred!.lang : 'zh-CN'
     if (preferred) speech.voice = preferred
     speech.onend = () => {
       if (id === speakRun.current) setSpeaking(false)
@@ -488,7 +547,7 @@ export default function Studio({
       if (id === speakRun.current) {
         setSpeaking(false)
         if (e.error !== 'canceled' && e.error !== 'interrupted')
-          setError('普通话声音不可用，请检查系统语音或复制译文。')
+          setError('当前朗读声音不可用，请检查系统语音。')
       }
     }
     setSpeaking(true)
@@ -524,7 +583,7 @@ export default function Studio({
         : clip
           ? '原声就绪'
           : '等待录音'
-  const cloudName = engine === 'xfyun' ? '讯飞' : '百炼'
+  const cloudName = requiredCloud === 'xfyun' ? '讯飞' : '百炼'
   return (
     <main className="shell">
       <header className="topbar">
@@ -552,9 +611,12 @@ export default function Studio({
         <div className="coast" aria-hidden="true" />
         <div className="mast-copy">
           <h1 id="page-title">
-            莆田话<span className="verb">译</span>普通话
+            {reverse ? '普通话' : '莆田话'}<span className="verb">译</span>{reverse ? '莆田话' : '普通话'}
           </h1>
-          <p>录音或上传音频，每次一句，最长 30 秒。</p>
+          <button className="direction-switch" onClick={switchDirection} disabled={busy}>
+            <ArrowRightLeft size={15} />
+            {reverse ? '切换为莆田话译普通话' : '切换为普通话译莆田话'}
+          </button>
         </div>
       </section>
       <section
@@ -563,8 +625,8 @@ export default function Studio({
         aria-label="语音翻译台"
         ref={recPanel}
       >
-        <div className="engine-bar" role="group" aria-label="识别方式">
-          {(pages ? pagesEngines : fullEngines).map((id) => (
+        {!reverse && <div className="engine-bar" role="group" aria-label="识别方式">
+          {engines.map((id) => (
             <button
               key={id}
               aria-pressed={engine === id}
@@ -573,23 +635,13 @@ export default function Studio({
               {names[id]}
             </button>
           ))}
-          {pages && (
-            <a
-              href="https://github.com/cherler/putian-voice#讯飞转写"
-              target="_blank"
-              rel="noopener noreferrer"
-              title="查看完整版的运行和讯飞接入方式"
-            >
-              讯飞接入 <ExternalLink size={13} />
-            </a>
-          )}
-        </div>
-        <div className="workspace">
+        </div>}
+        <div className={reverse ? 'workspace reverse-workspace' : 'workspace'}>
           <section className="input-card" aria-labelledby="sound-title">
             <div className="card-head">
               <div>
                 <Mic size={18} />
-                <h2 id="sound-title">莆田话原声</h2>
+                <h2 id="sound-title">{reverse ? '普通话原句' : '莆田话原声'}</h2>
               </div>
               <span className="engine-label">
                 {engine === 'local'
@@ -599,7 +651,20 @@ export default function Studio({
                     : '阿里云百炼'}
               </span>
             </div>
-            <div className={'display' + (recording ? ' is-live' : '')}>
+            {reverse && <div className="text-source">
+              <label htmlFor="mandarin-source">输入文字，或在下方录音</label>
+              <textarea id="mandarin-source" value={draft} maxLength={1200} rows={2}
+                placeholder="写下想用莆田话说的一句话" disabled={busy}
+                onChange={e => {
+                  stopSound()
+                  setDraft(e.target.value)
+                  if (e.target.value.trim()) setClip(null)
+                  setResults({})
+                  setNote('')
+                  setError('')
+                }} />
+            </div>}
+            {(!reverse || recording || clip) && <div className={'display' + (recording ? ' is-live' : '')}>
               <div className="display-top">
                 <span className="rec-status">
                   <i />
@@ -619,7 +684,7 @@ export default function Studio({
                 </span>
                 <span>最长 30 s</span>
               </div>
-            </div>
+            </div>}
             <div className="record-row">
               <button
                 className={'record-btn' + (recording ? ' recording' : '')}
@@ -697,7 +762,7 @@ export default function Studio({
                       maxLength={100}
                       value={meaning}
                       onChange={(e) => setMeaning(e.target.value)}
-                      placeholder="例如：你吃饭了吗？"
+                      placeholder="填写这段原声的意思"
                     />
                     <button
                       className="solid"
@@ -708,9 +773,10 @@ export default function Studio({
                       存入常用句
                     </button>
                   </div>
-                  <small>
-                    先录下自己的说法，再填意思。下次录音可在本机匹配。
-                  </small>
+                  <label className="keep-audio">
+                    <input type="checkbox" checked={keepAudio} onChange={e => setKeepAudio(e.target.checked)} />
+                    在本机保留莆田话原声，供反向播放
+                  </label>
                   {teach && samples.length > 0 && (
                     <button
                       type="button"
@@ -725,9 +791,9 @@ export default function Studio({
                 <>
                   <button
                     className="solid send"
-                    disabled={busy || (!clip && configured)}
+                    disabled={busy || (!clip && !(reverse && draft.trim()) && configured)}
                     onClick={() => {
-                      if (!configured) setSettings(engine)
+                      if (!configured) setSettings(requiredCloud)
                       else void run()
                     }}
                   >
@@ -741,18 +807,16 @@ export default function Studio({
                       <AudioLines size={16} />
                     )}
                     {phase === 'sending'
-                      ? engine === 'xfyun'
-                        ? '等待讯飞转写'
-                        : '正在翻译'
+                      ? engine === 'xfyun' && !translatingTranscript ? '正在听写' : '正在翻译'
                       : !configured
-                        ? '接入' + cloudName
+                        ? translatingTranscript ? '接入百炼翻译原文' : '接入' + cloudName
                         : engine === 'local'
                           ? '匹配常用句'
                           : engine === 'xfyun'
                             ? pending
                               ? '继续查询'
-                              : '提交讯飞转写'
-                            : '翻译这段录音'}
+                              : translatingTranscript ? '翻译听写原文' : hasBailian ? '识别并译成普通话' : '识别莆田话'
+                            : reverse ? '译成莆田话' : '翻译这段录音'}
                   </button>
                   {phase === 'sending' ? (
                     <button
@@ -768,9 +832,12 @@ export default function Studio({
                     <small>
                       {engine === 'local'
                         ? '只匹配这个浏览器里教过的说法。'
-                        : !configured
-                          ? '可先录音，填好密钥后再提交。'
-                          : '点击提交后，原声将发往' + cloudName + '。'}
+                        : engine === 'xfyun'
+                          ? translatingTranscript
+                            ? '只把已有听写文字发给百炼。'
+                            : hasBailian ? '原声交给讯飞识别，听写文字交给百炼翻译。'
+                              : '讯飞听写莆仙话，接入百炼后可翻译听写原文。'
+                          : reverse ? '原句交给百炼，莆田话用词需核对。' : '原声交给百炼。千问对莆仙话可能误听。'}
                     </small>
                   )}
                 </>
@@ -792,31 +859,26 @@ export default function Studio({
               <div>
                 <AudioLines size={19} />
                 <h2 id="result-title">
-                  {engine === 'xfyun' ? '讯飞转写原文' : '普通话译文'}
+                  {reverse ? '莆田话参考译文' : '普通话译文'}
                 </h2>
               </div>
               <span className="result-badge">
                 {phase === 'sending'
                   ? '处理中'
                   : !result
-                    ? '待识别'
+                    ? '待翻译'
                     : result.status === 'unclear'
                       ? '待重听'
                       : result.status === 'partial'
-                        ? '部分听清'
+                        ? '部分不确定'
                         : engine === 'local'
                           ? '常用句匹配'
-                          : engine === 'xfyun'
-                            ? '转写结果'
-                            : '百炼参考译文'}
+                          : result.status === 'transcript' ? '已听写' : '待核对'}
               </span>
             </div>
             <div className="result-body" aria-live="polite" aria-atomic="true">
-              {result &&
-              (resultText || (result.heard && engine === 'xfyun')) ? (
-                <p className="translation">
-                  {engine === 'xfyun' ? result.heard : resultText}
-                </p>
+              {resultText ? (
+                <p className="translation" lang={reverse ? 'cpx' : 'zh-CN'}>{resultText}</p>
               ) : (
                 <div className="empty-result">
                   <span className="sound-quote" aria-hidden="true">
@@ -828,36 +890,40 @@ export default function Studio({
                   </span>
                   <p>
                     {phase === 'sending'
-                      ? '正在听这段原声…'
+                      ? '正在处理原句…'
                       : result?.status === 'unclear'
                         ? engine === 'local'
                           ? '没有匹配到熟悉的说法'
-                          : '这句还没听清'
-                        : engine === 'xfyun'
-                          ? '原文会显示在这里'
-                          : '译文会显示在这里'}
+                          : '这句还无法确定'
+                        : translatingTranscript ? '已听写，等待翻译' : '译文会显示在这里'}
                   </p>
                   <small>
                     {result?.status === 'unclear'
                       ? engine === 'local'
                         ? '可以把这次的说法教给常用句。'
-                        : '保留这段录音，换用另一种方式核对。'
+                        : reverse ? '模型对这句的莆仙说法没有把握。' : '可以回听原声，核对引擎听到了什么。'
                       : engine === 'local'
                         ? '根据你保存的常用句，在这台设备上匹配。'
                         : engine === 'xfyun'
-                          ? '讯飞提供听写原文，可与同段百炼译文对照。'
-                          : '提交原声后，可回听录音、读译文或朗读普通话。'}
+                          ? '听写原文和普通话译文可在此核对。'
+                          : reverse ? '输入普通话或提交一段录音。' : '提交原声后，可回听和朗读译文。'}
                   </small>
                 </div>
               )}
-              {engine === 'bailian' && result?.heard && (
-                <details className="heard">
+              {result?.heard && (!reverse || !draft.trim()) && (
+                <details className="heard" open>
                   <summary>
-                    模型听到的原话 <ChevronDown size={14} />
+                    {engine === 'xfyun' ? '讯飞听写原文' : '模型听到的原话'} <ChevronDown size={14} />
                   </summary>
                   <p>{result.heard}</p>
                 </details>
               )}
+              {reverse && nativeUrl && <div className="native-audio">
+                <small>这句在本机保存的莆田话原声</small>
+                <audio controls ref={dialectPlayer} src={nativeUrl} aria-label="播放莆田话原声"
+                  onPlay={() => { player.current?.pause(); window.speechSynthesis?.cancel() }} />
+              </div>}
+              {reverse && result && !nativeUrl && !nativeVoice && <p className="comparison">这句暂无可播放的莆仙话原声，本机也没有莆仙话语音。</p>}
               {engine === 'xfyun' && results.bailian?.mandarin && (
                 <div className="comparison">
                   <small>同段百炼译文</small>
@@ -866,25 +932,24 @@ export default function Studio({
               )}
             </div>
             <div className="result-tools">
-              {engine !== 'xfyun' && (
+              {(!reverse || (nativeVoice && !nativeUrl)) && (
                 <button
                   disabled={!resultText || busy}
-                  onClick={() => say(resultText)}
+                  onClick={() => say(resultText, reverse)}
                 >
                   <Volume2 size={16} />
-                  {speaking ? '停止朗读' : '朗读普通话'}
+                  {speaking ? '停止朗读' : reverse ? '朗读莆田话' : '朗读普通话'}
                 </button>
               )}
               <button
-                disabled={!(engine === 'xfyun' ? result?.heard : resultText)}
-                onClick={() =>
-                  copy(engine === 'xfyun' ? result!.heard : resultText)
-                }
+                disabled={!resultText}
+                onClick={() => copy(resultText)}
               >
                 {copied ? <Check size={16} /> : <Copy size={16} />}{' '}
                 {copied ? '已复制' : '复制'}
               </button>
-              {clip && result && !teach && (
+              {clip && result && !reverse && engine === 'bailian' && <button onClick={() => selectEngine('xfyun')}>用讯飞重听</button>}
+              {clip && result && !reverse && !teach && (
                 <button onClick={() => startTeach(resultText)}>
                   <Plus size={15} />
                   教这句
@@ -908,7 +973,7 @@ export default function Studio({
             <p>
               {terms.length
                 ? terms.length + ' 句 · 存在此浏览器'
-                : '把家里常说的话留下来，只保存声音特征和你填写的意思。'}
+                : '保存你确认过的意思，可选择留下原声。'}
             </p>
           </div>
           <button className="quiet" onClick={() => startTeach()}>
@@ -984,13 +1049,14 @@ export default function Studio({
           onSave={(next, provider) => {
             resetWork()
             setKeys(next)
-            setEngine(provider)
+            if (!reverse && !(engine === 'xfyun' && (translatingTranscript || (provider === 'bailian' && keys.xfyun))))
+              setEngine(provider)
             setSettings(null)
             setTeach(false)
             if (provider === 'xfyun') setPending('')
             setNote(
               next[provider]
-                ? '密钥已在本页就绪，提交录音时验证。'
+                ? '已接入本页，提交时验证密钥。'
                 : '本页密钥已移除。',
             )
           }}

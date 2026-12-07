@@ -23,6 +23,7 @@ export type Sample = {
   text: string
   print: Voiceprint
   added: number
+  audio?: Blob
 }
 
 function spectrum(re: Float64Array) {

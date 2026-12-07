@@ -120,7 +120,7 @@ export function Connections({
           <X size={20} />
         </button>
       </div>
-      {!direct && <div className="provider-tabs" role="group" aria-label="选择服务商">
+      <div className="provider-tabs" role="group" aria-label="选择服务商">
         {(['bailian', 'xfyun'] as const).map((id) => (
           <button
             key={id}
@@ -133,14 +133,12 @@ export function Connections({
             {id === 'bailian' ? '阿里云百炼' : '讯飞开放平台'}
           </button>
         ))}
-      </div>}
+      </div>
       <form onSubmit={save}>
         {tab === 'bailian' ? (
           <>
             <p>
-              {direct
-                ? '使用你自己的百炼 Key，建议使用短期有效的临时 Key。调用费用计入这个 Key 所属账号。'
-                : '在百炼控制台创建有千问 Omni 调用权限的 API Key。录音由模型直接翻译，莆仙口音的效果需用原声核对。'}
+              文字使用千问 Plus 翻译，录音直译使用千问 Omni。填写对应地域的百炼 Key，调用计入该账号。
             </p>
             <a
               href="https://help.aliyun.com/zh/model-studio/get-api-key"
@@ -190,14 +188,14 @@ export function Connections({
         ) : (
           <>
             <p>
-              在讯飞开放平台创建应用，开通「录音文件转写大模型」。它明确列有莆仙话，适合和百炼译文对照。
+              请开通讯飞「{direct ? '实时语音转写大模型' : '录音文件转写大模型'}」。其方言识别清单包含莆仙话。普通话翻译还需接入百炼。
             </p>
             <a
-              href="https://console.xfyun.cn/services/new_lfasr"
+              href={direct ? 'https://static.xfyun.cn/doc/spark/asr_llm/rtasr_llm.html' : 'https://static.xfyun.cn/doc/spark/asr_llm/Ifasr_llm.html'}
               target="_blank"
               rel="noreferrer"
             >
-              打开讯飞转写控制台 <ExternalLink size={14} />
+              讯飞服务与开通说明 <ExternalLink size={14} />
             </a>
             <label>
               APPID
@@ -235,8 +233,8 @@ export function Connections({
         )}
         <p className="settings-note">
           {direct
-            ? '点击翻译时，浏览器把录音和密钥直接发给阿里云。密钥只在当前标签页内存中使用，刷新即清除。'
-            : '这里填入的密钥仅留在当前标签页内存，刷新即清除。点击提交录音时，本站服务端才会向所选平台请求，费用按你的账号结算。'}
+            ? (tab === 'xfyun' ? '浏览器在本机用 APISecret 签名，提交时直连讯飞。' : '提交时，浏览器把原句和 Key 直接发给阿里云。') + '密钥只在当前标签页内存中使用，刷新即清除。'
+            : '密钥只在当前标签页内存中使用，刷新即清除。提交时经本站服务端调用所选平台，计入对应账号。'}
         </p>
         {error && (
           <div role="alert" className="error">

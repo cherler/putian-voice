@@ -1,18 +1,19 @@
 # 莆声
 
-录一段莆田话或上传音频，查看普通话译文，回听原声。浏览器会把输入转换为 16 kHz 单声道 WAV。每段最长 30 秒。[打开莆声](https://cherler.github.io/putian-voice/)
+莆田话与普通话双向参考翻译。可输入普通话文字，两种方向都支持录音或上传最长 30 秒的音频。[打开莆声](https://cherler.github.io/putian-voice/)
 
 ## 使用
 
-- **百炼翻译**把原声交给千问 Omni，分别显示模型听到的原话和普通话参考译文。可以朗读或复制译文。莆仙话的效果需用真实说话人的录音验证。[百炼音频理解](https://help.aliyun.com/zh/model-studio/qwen-omni)
-- **本机常用句**适合九秒以内的短句。点击「教一句」，录音后填普通话意思。再说一遍即可进行声音匹配。不同人的说法可以补录，声音特征和标签存在当前浏览器的 IndexedDB。
-- **讯飞转写**调用「录音文件转写大模型」的 autodialect 档位，可用同一段录音对照听写原文。[讯飞语种与接口](https://www.xfyun.cn/doc/spark/asr_llm/Ifasr_llm.html)
+- **莆田话译普通话**默认用讯飞听写，再用百炼千问 Plus 将原文译成普通话。可以先接入讯飞查看听写，之后接入百炼翻译同一份原文。两项服务按所用账号分别结算。讯飞的方言清单明确列有莆仙话。[讯飞实时转写说明](https://static.xfyun.cn/doc/spark/asr_llm/rtasr_llm.html)
+- **仅用百炼**时选择「百炼翻译」，千问 Omni 直接接收录音并返回原话和参考译文。其方言表中的「福建话」没有明确区分莆仙话。[百炼音频理解](https://help.aliyun.com/zh/model-studio/qwen-omni)
+- **普通话译莆田话**可输入文字或录一段普通话。文字由千问 Plus 翻译，录音由千问 Omni 处理。译文作为待母语者核对的候选说法。输入与本机某条已保存原声的普通话意思相符时可直接听该录音。有莆仙话本地系统语音的设备也能朗读译文。其他句子的方言发音目前可能不可用。[百炼语音合成语种](https://help.aliyun.com/zh/model-studio/tts-model/)
+- **本机常用句**可匹配自己教过的九秒以内的短句。「教一句」保存声音特征和自己确认的意思。勾选保留原声可供反向播放。数据存在当前浏览器的 IndexedDB，删除该句会同时删除相关录音。
 
-「接入设置」支持本次标签页使用的凭据。百炼选择北京或新加坡的 DashScope API Key，与所选地域和业务空间对应。有专属 API Host 时可填业务空间 ID。讯飞需要已开通转写服务的应用的 APPID、APIKey、APISecret。首次提交录音时才验证权限或产生云端用量。录音可先在本机回听。[百炼密钥](https://help.aliyun.com/zh/model-studio/get-api-key) · [讯飞服务控制台](https://console.xfyun.cn/services/new_lfasr)
+「接入设置」中的凭据只在当前标签页内存中使用。百炼选择北京或新加坡及对应的 API Key。有专属 API Host 时可填业务空间 ID。提交时才调用云端。回听原声、匹配常用句和播放已保存的原声均可在本机完成。[百炼密钥](https://help.aliyun.com/zh/model-studio/get-api-key)
 
 ## 讯飞转写
 
-在本地或有访问控制的完整版中打开「接入设置 → 讯飞开放平台」，填写自己的 APPID、APIKey 和 APISecret。点击「提交讯飞转写」后，由完整版后端签名并向讯飞提交。Pages 中「保存原声」下载的 WAV 可以直接导入完整版。
+GitHub Pages 使用讯飞「实时语音转写大模型」。在「接入设置」填入开通该服务的 APPID、APIKey 和 APISecret。浏览器在本机签名，分帧将 16 kHz 单声道 PCM 音频送到讯飞，收到完整听写后才提交文字翻译。本地完整版的服务端使用「录音文件转写大模型」，可续查已提交的订单。[实时转写](https://static.xfyun.cn/doc/spark/asr_llm/rtasr_llm.html) · [文件转写](https://static.xfyun.cn/doc/spark/asr_llm/Ifasr_llm.html)
 
 ## 本地运行
 
@@ -24,4 +25,4 @@
 
 推送到 `main` 后，GitHub Actions 会运行测试、执行 `npm run build:pages`，并把生成的 `dist-pages/` 发布到 Pages。构建和发布均无需百炼或讯飞密钥。
 
-Pages 上的「百炼翻译」使用访问者在当前标签页输入的百炼密钥，录音直接发送至阿里云。推荐使用临时密钥。刷新页面可清除密钥。「本机常用句」可直接录音、教学和匹配。讯飞签名转写在带后端的完整版中运行，已录音频可通过「保存原声」下载后带到完整版使用。[百炼密钥保护指南](https://help.aliyun.com/zh/model-studio/api-key-leak-prevention)
+Pages 直接连接所选服务商，GitHub 只提供静态文件。刷新页面可清除密钥。录音可通过「保存原声」保存在自己的设备。[百炼密钥保护指南](https://help.aliyun.com/zh/model-studio/api-key-leak-prevention)

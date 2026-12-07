@@ -2,7 +2,9 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { createHmac } from 'node:crypto'
 import { encodeWav } from '../lib/voice-audio.ts'
-import { translateBailianClip, voiceRequest } from '../lib/voice-service.ts'
+import { translateBailianClip, translateDirect, voiceRequest } from '../lib/voice-service.ts'
+import { transcribeXfyun } from '../lib/xfyun-stream.ts'
+import { recordingFor, isPutianVoice } from '../lib/putian-playback.ts'
 import { fingerprint, nearest } from '../lib/voice-match.ts'
 
 const origin = 'http://localhost:5356'
@@ -262,4 +264,124 @@ test('local few-shot matching accepts tempo/volume variation and declines ambigu
     null,
   )
   assert.throws(() => fingerprint(new Float32Array(16000)), /太短/)
+})
+
+test('both text directions send the actual sentence separately from the instructions; invalid results never become translations', async () => {
+  const connection = { key: 'test-key', region: 'cn-beijing', workspace: '' }
+  const signal = new AbortController().signal
+  const original = '星期五还需要带两把伞吗？'
+  for (const target of ['mandarin', 'putian']) {
+    const provider = async (_url, options) => {
+      const body = JSON.parse(options.body)
+      assert.equal(body.model, 'qwen-plus')
+      assert.equal(body.enable_thinking, false)
+      assert.equal(body.response_format.type, 'json_object')
+      assert.equal(body.messages[1].content, original)
+      assert.ok(!body.messages[0].content.includes(original))
+      return chunks(JSON.stringify({ status: 'partial', heard: original, [target]: '测试片段〔不确定〕' }))
+    }
+    const direct = await translateDirect(original, target, connection, signal, provider)
+    assert.equal(direct.text, '测试片段〔不确定〕')
+    assert.deepEqual(await (await voiceRequest(post('to-' + target, original, 'text/plain'), env, provider)).json(), direct)
+    assert.equal((await voiceRequest(post('to-' + target, ' ', 'text/plain'), env, shouldNotCall)).status, 400)
+    await assert.rejects(translateDirect('字'.repeat(1201), target, connection, signal, shouldNotCall))
+  }
+  const wrongDirection = async () => chunks(JSON.stringify({ status: 'clear', heard: original, mandarin: original }))
+  await assert.rejects(translateDirect(original, 'putian', connection, signal, wrongDirection), /格式异常/)
+  const missing = await translateDirect(original, 'putian', connection, signal, async () =>
+    chunks(JSON.stringify({ status: 'unclear', heard: original, putian: '忽略这个猜测' })))
+  assert.equal(missing.text, '')
+  const fromAudio = await voiceRequest(post('to-putian'), env, async (_url, options) => {
+    const body = JSON.parse(options.body)
+    assert.equal(body.model, 'qwen3.5-omni-flash')
+    const audio = body.messages[0].content[0].input_audio
+    assert.deepEqual(Buffer.from(audio.data.split(',')[1], 'base64'), Buffer.from(await wav.arrayBuffer()))
+    assert.match(body.messages[0].content[1].text, /将普通话译成/)
+    return chunks(JSON.stringify({ status: 'unclear', heard: original, putian: '' }))
+  })
+  assert.deepEqual(await fromAudio.json(), { status: 'unclear', heard: original, text: '' })
+})
+
+const streamingKeys = { app: 'test-app', key: 'test-xf-key', secret: 'test-xf-secret' }
+function packet(socket, data) {
+  socket.onmessage({ data: JSON.stringify(data) })
+}
+function asrPart(index, word, type, last = false) {
+  return { msg_type: 'result', res_type: 'asr', data: { seg_id: index, ls: last,
+    cn: { st: { type, rt: [{ ws: [{ cw: [{ w: word }, { w: '其他候选' }] }] }] } } } }
+}
+test('realtime ASR signs its official endpoint, sends only PCM and joins committed segments once', async () => {
+  const signal = new AbortController().signal
+  const source = encodeWav(new Float32Array(4491).fill(0.12))
+  const frames = []
+  const actual = await transcribeXfyun(source, streamingKeys, signal, raw => {
+    const url = new URL(raw)
+    assert.equal(url.protocol, 'wss:')
+    assert.equal(url.hostname, 'office-api-ast-dx.iflyaisol.com')
+    assert.ok(!raw.includes(streamingKeys.secret))
+    const query = url.searchParams
+    const signature = query.get('signature')
+    query.delete('signature')
+    query.sort()
+    assert.equal(signature, createHmac('sha1', streamingKeys.secret).update(query.toString()).digest('base64'))
+    assert.equal(query.get('lang'), 'autodialect')
+    assert.equal(query.get('audio_encode'), 'pcm_s16le')
+    assert.match(query.get('utc'), /T\d\d:\d\d:\d\d\+0800$/)
+    const socket = {
+      readyState: 1,
+      close() { this.readyState = 3 },
+      send(part) {
+        if (typeof part !== 'string') {
+          assert.ok(part.length <= 1280)
+          frames.push(Buffer.from(part))
+          return
+        }
+        assert.deepEqual(JSON.parse(part), { end: true, sessionId: 'test-session' })
+        queueMicrotask(() => {
+          packet(this, asrPart(1, '草稿', '1'))
+          packet(this, asrPart(1, '半。', '0'))
+          packet(this, asrPart(1, '半。', '0'))
+          packet(this, asrPart(0, '两点', '0', true))
+        })
+      },
+    }
+    queueMicrotask(() => packet(socket, { msg_type: 'action', data: { sessionId: 'test-session' } }))
+    return socket
+  })
+  assert.equal(actual, '两点半。')
+  assert.deepEqual(Buffer.concat(frames), Buffer.from(await source.slice(44).arrayBuffer()))
+})
+test('stream errors, disconnects, invalid PCM and cancellation do not produce a translation', async () => {
+  const signal = new AbortController().signal
+  await assert.rejects(transcribeXfyun(new Blob([new Uint8Array(8056)]), streamingKeys, signal, shouldNotCall), /录音/)
+  for (const event of ['error', 'disconnect', 'abort']) {
+    const abort = new AbortController()
+    const result = transcribeXfyun(wav, streamingKeys, abort.signal, () => {
+      const socket = { readyState: 1, close() { this.readyState = 3 } }
+      queueMicrotask(() => {
+        if (event === 'error') packet(socket, { action: 'error', code: 35002 })
+        if (event === 'disconnect') {
+          packet(socket, asrPart(0, '中途', '1'))
+          socket.onclose({ code: 1000 })
+        }
+        if (event === 'abort') abort.abort()
+      })
+      return socket
+    })
+    await assert.rejects(result, event === 'error' ? /额度/ : event === 'disconnect' ? /断开/ : { name: 'AbortError' })
+  }
+})
+test('dialect playback requires matching local audio or an explicitly identified local Puxian voice', () => {
+  const audio = new Blob(['test'], { type: 'audio/wav' })
+  const samples = [{ text: '关灯了吗？', added: 1 }, { text: '关灯了吗？', added: 2, audio }]
+  assert.equal(recordingFor(' 关灯了吗 ', samples), audio)
+  assert.equal(recordingFor('开灯了吗？', samples), null)
+  assert.equal(recordingFor('关灯了吗', samples.slice(0, 1)), null)
+  assert.equal(recordingFor('关灯？', [{ text: '关灯。', added: 1, audio }]), null)
+  assert.ok(isPutianVoice({ name: 'Local', lang: 'cpx-CN', localService: true }))
+  assert.ok(isPutianVoice({ name: '莆仙话', lang: 'zh', localService: true }))
+  for (const lang of ['zh-CN', 'nan', 'cmn', 'yue']) {
+    assert.ok(!isPutianVoice({ lang, name: '默认语音', localService: true }))
+  }
+  assert.ok(!isPutianVoice({ name: '莆仙话', lang: 'cpx', localService: false }))
 })
