@@ -88,7 +88,7 @@ export async function transcribeXfyun(
         nextFrame = setTimeout(sendFrame, 40)
       } catch { finish(Error('讯飞音频发送中断，原声仍可回听。')) }
     }
-    socket.onerror = () => finish(Error('讯飞连接失败，请核对实时转写服务、密钥和网络。'))
+    socket.onerror = () => finish(Error('讯飞未建立连接。请核对「实时语音转写大模型」权限、对应的 APPID、APIKey、APISecret 和网络。'))
     socket.onclose = () => finish(Error('讯飞在返回完整结果前断开了连接。'))
     socket.onmessage = event => {
       try {

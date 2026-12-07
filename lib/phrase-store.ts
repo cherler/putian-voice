@@ -33,11 +33,11 @@ export async function readSamples(): Promise<Sample[]> {
     q.onerror = () => reject(q.error)
   })
 }
-export async function storeSample(sample: Sample) {
+export async function storeSample(sample: Omit<Sample, 'added'> & { added?: number }) {
   const db = await open()
   return new Promise<void>((resolve, reject) => {
     const tx = db.transaction('samples', 'readwrite')
-    tx.objectStore('samples').put(sample)
+    tx.objectStore('samples').put({ ...sample, added: sample.added ?? Date.now() })
     tx.oncomplete = () => resolve()
     tx.onerror = tx.onabort = () => reject(tx.error)
   })

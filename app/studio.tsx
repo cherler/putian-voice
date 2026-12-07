@@ -1,5 +1,5 @@
 'use client'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type RefObject } from 'react'
 import {
   AudioLines,
   ArrowRightLeft,
@@ -109,18 +109,24 @@ async function cloudRequest<T>(
   }
   return data as T
 }
-function useAudioUrl(blob?: Blob | null) {
-  const [entry, setEntry] = useState<{ blob: Blob; url: string } | null>(null)
+function useAudioSource(
+  blob: Blob | null | undefined,
+  player: RefObject<HTMLAudioElement | null>,
+  download?: RefObject<HTMLAnchorElement | null>,
+) {
   useEffect(() => {
-    if (!blob) {
-      setEntry(null)
-      return
+    const audio = player.current, link = download?.current
+    if (!audio || !blob) return
+    const url = URL.createObjectURL(blob)
+    audio.setAttribute('src', url)
+    link?.setAttribute('href', url)
+    return () => {
+      audio.pause()
+      audio.removeAttribute('src')
+      link?.removeAttribute('href')
+      URL.revokeObjectURL(url)
     }
-    const u = URL.createObjectURL(blob)
-    setEntry({ blob, url: u })
-    return () => URL.revokeObjectURL(u)
-  }, [blob])
-  return entry && entry.blob === blob ? entry.url : ''
+  }, [blob, player, download])
 }
 
 export default function Studio({
@@ -159,6 +165,7 @@ export default function Studio({
     job = useRef<AbortController | null>(null)
   const input = useRef<HTMLInputElement>(null),
     player = useRef<HTMLAudioElement>(null),
+    download = useRef<HTMLAnchorElement>(null),
     recPanel = useRef<HTMLElement>(null)
   const copyTimer = useRef<ReturnType<typeof setTimeout> | undefined>(
       undefined,
@@ -170,7 +177,7 @@ export default function Studio({
     engine: Engine; clip: Clip | null; draft: string
     results: Partial<Record<Engine, Result>>; pending: string
   }>({ engine: 'bailian', clip: null, draft: '', results: {}, pending: '' })
-  const clipUrl = useAudioUrl(clip?.wav)
+  useAudioSource(clip?.wav, player, download)
   const terms = [
     ...new Set(
       [...samples].sort((a, b) => b.added - a.added).map((s) => s.text),
@@ -185,7 +192,8 @@ export default function Studio({
     recording = phase === 'recording'
   const resultText = (reverse ? result?.putian : result?.mandarin) || ''
   const nativeVoice = voices.find(isPutianVoice)
-  const nativeUrl = useAudioUrl(reverse ? recordingFor(draft.trim() || result?.heard || '', samples) : null)
+  const nativeAudio = reverse ? recordingFor(draft.trim() || result?.heard || '', samples) : null
+  useAudioSource(nativeAudio, dialectPlayer)
 
   useEffect(() => {
     let active = true
@@ -390,7 +398,7 @@ export default function Studio({
     try {
       const text = meaning.trim(),
         print = fingerprint(clip.samples)
-      await storeSample({ id: clip.id, text, print, added: Date.now(),
+      await storeSample({ id: clip.id, text, print,
         ...(keepAudio ? { audio: clip.wav } : {}) })
       const latest = await readSamples()
       if (id !== version.current) return
@@ -718,11 +726,10 @@ export default function Studio({
                 }}
               />
             </div>
-            {clipUrl && (
+            {clip && (
               <div className="listen-row">
                 <audio
                   ref={player}
-                  src={clipUrl}
                   onPlay={() => setListening(true)}
                   onPause={() => setListening(false)}
                   onEnded={() => setListening(false)}
@@ -746,7 +753,7 @@ export default function Studio({
                 </button>
                 <span>{clip?.seconds.toFixed(1)} 秒</span>
                 {pages && (
-                  <a className="text-btn" href={clipUrl} download="莆声原声.wav">
+                  <a className="text-btn" ref={download} download="莆声原声.wav">
                     <Download size={14} /> 保存原声
                   </a>
                 )}
@@ -918,12 +925,12 @@ export default function Studio({
                   <p>{result.heard}</p>
                 </details>
               )}
-              {reverse && nativeUrl && <div className="native-audio">
+              {reverse && nativeAudio && <div className="native-audio">
                 <small>这句在本机保存的莆田话原声</small>
-                <audio controls ref={dialectPlayer} src={nativeUrl} aria-label="播放莆田话原声"
+                <audio controls ref={dialectPlayer} aria-label="播放莆田话原声"
                   onPlay={() => { player.current?.pause(); window.speechSynthesis?.cancel() }} />
               </div>}
-              {reverse && result && !nativeUrl && !nativeVoice && <p className="comparison">这句暂无可播放的莆仙话原声，本机也没有莆仙话语音。</p>}
+              {reverse && result && !nativeAudio && !nativeVoice && <p className="comparison">这句暂无可播放的莆仙话原声，本机也没有莆仙话语音。</p>}
               {engine === 'xfyun' && results.bailian?.mandarin && (
                 <div className="comparison">
                   <small>同段百炼译文</small>
@@ -932,7 +939,7 @@ export default function Studio({
               )}
             </div>
             <div className="result-tools">
-              {(!reverse || (nativeVoice && !nativeUrl)) && (
+              {(!reverse || (nativeVoice && !nativeAudio)) && (
                 <button
                   disabled={!resultText || busy}
                   onClick={() => say(resultText, reverse)}

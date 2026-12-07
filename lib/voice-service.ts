@@ -371,7 +371,7 @@ async function xfyun(
   })
   const data = (await res.json().catch(() => null)) as {
     code?: string | number
-    content?: Record<string, any>
+    content?: { orderId?: string; orderInfo?: { status?: number | string }; orderResult?: unknown }
   } | null
   if (!res.ok || !data || !['0', '000000'].includes(String(data.code)))
     throw providerError(res.status, String(data?.code || ''))
