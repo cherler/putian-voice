@@ -359,7 +359,7 @@ test('stream errors, disconnects, invalid PCM and cancellation do not produce a 
     const result = transcribeXfyun(wav, streamingKeys, abort.signal, () => {
       const socket = { readyState: 1, close() { this.readyState = 3 } }
       queueMicrotask(() => {
-        if (event === 'error') packet(socket, { action: 'error', code: 35002 })
+        if (event === 'error') packet(socket, { action: 'error', code: 35002, data: 'non-JSON provider detail' })
         if (event === 'disconnect') {
           packet(socket, asrPart(0, '中途', '1'))
           socket.onclose({ code: 1000 })
@@ -368,7 +368,23 @@ test('stream errors, disconnects, invalid PCM and cancellation do not produce a 
       })
       return socket
     })
-    await assert.rejects(result, event === 'error' ? /额度/ : event === 'disconnect' ? /断开/ : { name: 'AbortError' })
+    await assert.rejects(result, event === 'error' ? /35002.*额度/ : event === 'disconnect' ? /断开.*尚未发送/ : { name: 'AbortError' })
+  }
+})
+test('transport errors say whether audio was sent and allow retrying the same clip', async () => {
+  const signal = new AbortController().signal
+  for (const started of [false, true]) {
+    let frames = 0
+    const result = transcribeXfyun(wav, streamingKeys, signal, () => {
+      const socket = { readyState: 1, close() { this.readyState = 3 }, send() { frames++ } }
+      queueMicrotask(() => {
+        if (started) packet(socket, { action: 'started', sid: 'fixture' })
+        socket.onerror()
+      })
+      return socket
+    })
+    await assert.rejects(result, started ? /返回完整听写前断开/ : /录音尚未发送/)
+    assert.equal(frames, started ? 1 : 0)
   }
 })
 test('dialect playback requires matching local audio or an explicitly identified local Puxian voice', () => {

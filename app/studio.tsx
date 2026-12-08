@@ -1060,10 +1060,17 @@ export default function Studio({
               setEngine(provider)
             setSettings(null)
             setTeach(false)
-            if (provider === 'xfyun') setPending('')
+            if (provider === 'xfyun' && (
+              keys.xfyun?.app !== next.xfyun?.app ||
+              keys.xfyun?.key !== next.xfyun?.key ||
+              keys.xfyun?.secret !== next.xfyun?.secret
+            )) {
+              setPending('')
+              otherDirection.current.pending = ''
+            }
             setNote(
               next[provider]
-                ? '已接入本页，提交时验证密钥。'
+                ? '凭据已保存在当前标签页，提交时验证。'
                 : '本页密钥已移除。',
             )
           }}

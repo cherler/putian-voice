@@ -3,6 +3,7 @@ import { maxWavBytes, validVoiceWav } from './pcm-wav.mjs'
 type Keys = { app: string; key: string; secret: string }
 const endpoint = 'wss://office-api-ast-dx.iflyaisol.com/ast/communicate/v1'
 const frameBytes = 1280
+const beforeAudioError = '与讯飞的连接已断开，录音尚未发送。请检查网络，并在「接入设置」核对同一应用的实时转写权限、剩余时长和凭据。'
 
 async function signedUrl(keys: Keys) {
   if (![keys.app, keys.key, keys.secret].every(k => /^[\x21-\x7e]{1,300}$/.test(k)))
@@ -28,11 +29,19 @@ async function signedUrl(keys: Keys) {
 
 function recognitionError(code: unknown) {
   const id = String(code ?? '')
-  if (id === '35002') return Error('讯飞实时转写额度不足，请核对账号余量。')
-  if (['35001', '35004', '35005', '35010'].includes(id))
-    return Error('讯飞鉴权失败，请核对 APPID、密钥、服务权限和设备时间。')
-  return Error('讯飞实时转写失败' + (/^\d{1,8}$/.test(id) ? '（' + id + '）' : '') +
-    '。请确认已开通「实时语音转写大模型」。')
+  if (!/^\d{1,8}$/.test(id)) return Error('讯飞未能完成实时转写。')
+  const messages: Record<string, string> = {
+    '35001': '账号鉴权失败，请核对实时转写服务页的凭据。',
+    '35002': '转写额度不足，请查看该应用的可用时长。',
+    '35004': 'APPID 不存在。',
+    '35005': 'APPID 已停用。',
+    '35010': 'APIKey 不存在，请核对实时转写服务页的 APIKey。',
+    '35014': '设备时间与讯飞相差过大，请同步时间。',
+    '35017': 'APIKey 不匹配，请核对所选应用的凭据。',
+    '100019': '该账号尚未开通此语种的转写权限。',
+    '100020': 'APPID 和 APIKey 不匹配，请使用同一应用的凭据。',
+  }
+  return Error('讯飞（' + id + '）' + (messages[id] ?? '实时转写失败。'))
 }
 
 type Word = { cw?: { w?: string }[] }
@@ -57,7 +66,7 @@ export async function transcribeXfyun(
   return new Promise((resolve, reject) => {
     let socket: WebSocket
     try { socket = connect(url) }
-    catch { reject(Error('无法连接讯飞实时语音服务。')); return }
+    catch { reject(Error('无法连接讯飞，录音尚未发送。请检查网络和浏览器连接权限。')); return }
     const segments = new Map<number, string>()
     let session = '', offset = 0, ended = false, done = false
     let nextFrame: ReturnType<typeof setTimeout> | undefined
@@ -88,17 +97,21 @@ export async function transcribeXfyun(
         nextFrame = setTimeout(sendFrame, 40)
       } catch { finish(Error('讯飞音频发送中断，原声仍可回听。')) }
     }
-    socket.onerror = () => finish(Error('讯飞未建立连接。请核对「实时语音转写大模型」权限、对应的 APPID、APIKey、APISecret 和网络。'))
-    socket.onclose = () => finish(Error('讯飞在返回完整结果前断开了连接。'))
+    socket.onerror = socket.onclose = () => finish(Error(offset === 0
+      ? beforeAudioError
+      : '讯飞在返回完整听写前断开了连接，可用这段录音重试。'))
     socket.onmessage = event => {
       try {
         const packet = JSON.parse(event.data)
+        if (packet.code != null && !/^0+$/.test(String(packet.code))) {
+          finish(recognitionError(packet.code))
+          return
+        }
         const data: PacketData = typeof packet.data === 'string'
           ? (packet.data ? JSON.parse(packet.data) : {}) : packet.data ?? {}
-        const code = packet.code ?? data.code
         if (packet.action === 'error' || packet.msg_type === 'error' || data.normal === false ||
-            (code != null && !/^0+$/.test(String(code)))) {
-          finish(recognitionError(code))
+            (data.code != null && !/^0+$/.test(String(data.code)))) {
+          finish(recognitionError(data.code))
           return
         }
         if (!session && (packet.msg_type === 'action' || packet.action === 'started')) {

@@ -46,12 +46,12 @@ export function Connections({
 }: Props) {
   const dialog = useRef<HTMLDialogElement>(null)
   const [tab, setTab] = useState<Cloud>(start)
-  const [key, setKey] = useState(''),
+  const [key, setKey] = useState(current.bailian?.key ?? ''),
     [region, setRegion] = useState(current.bailian?.region || 'cn-beijing')
   const [ws, setWs] = useState(current.bailian?.workspace || ''),
-    [app, setApp] = useState(''),
-    [xfKey, setXfKey] = useState(''),
-    [secret, setSecret] = useState('')
+    [app, setApp] = useState(current.xfyun?.app ?? ''),
+    [xfKey, setXfKey] = useState(current.xfyun?.key ?? ''),
+    [secret, setSecret] = useState(current.xfyun?.secret ?? '')
   const [error, setError] = useState('')
   useEffect(() => {
     dialog.current?.showModal()
@@ -155,7 +155,7 @@ export function Connections({
                 value={key}
                 onChange={(e) => setKey(e.target.value)}
                 required
-                placeholder={current.bailian ? '已填写，可输入新密钥' : 'sk-…'}
+                placeholder="sk-…"
               />
             </label>
             <label>
@@ -188,19 +188,21 @@ export function Connections({
         ) : (
           <>
             <p>
-              请开通讯飞「{direct ? '实时语音转写大模型' : '录音文件转写大模型'}」。其方言识别清单包含莆仙话。普通话翻译还需接入百炼。
+              在讯飞服务页选中你的应用，开通「{direct ? '实时语音转写大模型' : '录音文件转写大模型'}」并确认有可用时长。填入该应用的三项凭据即可听写莆田话。翻译成普通话还需接入百炼。
             </p>
             <a
-              href={direct ? 'https://static.xfyun.cn/doc/spark/asr_llm/rtasr_llm.html' : 'https://static.xfyun.cn/doc/spark/asr_llm/Ifasr_llm.html'}
+              href={direct ? 'https://console.xfyun.cn/services/new_rta' : 'https://console.xfyun.cn/services/new_lfasr'}
               target="_blank"
               rel="noreferrer"
             >
-              讯飞服务与开通说明 <ExternalLink size={14} />
+              打开讯飞服务页 <ExternalLink size={14} />
             </a>
             <label>
               APPID
               <input
                 autoComplete="off"
+                autoCapitalize="none"
+                spellCheck={false}
                 value={app}
                 onChange={(e) => setApp(e.target.value)}
                 required
