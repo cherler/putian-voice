@@ -1,13 +1,10 @@
 'use client'
 import { useEffect, useRef, useState } from 'react'
 import { ExternalLink, X } from 'lucide-react'
+import type { Cloud, Credentials } from '../lib/device-credentials'
 
 export type Engine = 'bailian' | 'local' | 'xfyun'
-export type Cloud = 'bailian' | 'xfyun'
-export type Credentials = {
-  bailian?: { key: string; region: string; workspace: string }
-  xfyun?: { app: string; key: string; secret: string }
-}
+export type { Cloud, Credentials }
 export type ServerStatus = { bailian: boolean; xfyun: boolean }
 export function engineHeaders(
   engine: Cloud,
@@ -31,14 +28,16 @@ export function engineHeaders(
 type Props = {
   start: Cloud
   current: Credentials
+  remembered: Record<Cloud, boolean>
   server: ServerStatus
   direct?: boolean
-  onSave: (value: Credentials, provider: Cloud) => void
+  onSave: (value: Credentials, provider: Cloud, remember: boolean) => Promise<void>
   onClose: () => void
 }
 export function Connections({
   start,
   current,
+  remembered,
   server,
   direct = false,
   onSave,
@@ -53,9 +52,43 @@ export function Connections({
     [xfKey, setXfKey] = useState(current.xfyun?.key ?? ''),
     [secret, setSecret] = useState(current.xfyun?.secret ?? '')
   const [error, setError] = useState('')
+  const [remember, setRemember] = useState(remembered)
+  const [saving, setSaving] = useState(false)
+  const writing = useRef(false)
   useEffect(() => {
     dialog.current?.showModal()
   }, [])
+  function pasteXfyun(event: React.ClipboardEvent) {
+    if (tab !== 'xfyun') return
+    const text = event.clipboardData.getData('text/plain')
+    const fields: Record<string, string> = {}
+    const labels = /(?:^|\s)(app[ _]?id|api[ _]?(?:key|secret))(?:\s*[:：=]\s*|\s+)([a-z0-9_+./=-]{1,300})(?=\s|$)/gi
+    for (const [, name, value] of text.matchAll(labels)) {
+      fields[name.toLowerCase().replace(/[ _]/g, '')] = value
+    }
+    if (!fields.appid || !fields.apikey || !fields.apisecret) return
+    event.preventDefault()
+    setApp(fields.appid)
+    setXfKey(fields.apikey)
+    setSecret(fields.apisecret)
+    setError('')
+  }
+  async function commit(next: Credentials, persist: boolean) {
+    if (writing.current) return
+    writing.current = true
+    setSaving(true)
+    setError('')
+    try {
+      await onSave(next, tab, persist)
+    } catch {
+      setError(persist
+        ? '当前浏览器未能保存凭据。可以取消「在这台设备记住」，仅在本次使用。'
+        : '设备上的凭据尚未更新。请检查浏览器是否允许本站使用本机存储，然后重试。')
+    } finally {
+      writing.current = false
+      setSaving(false)
+    }
+  }
   function save(e: React.FormEvent) {
     e.preventDefault()
     const fields = tab === 'bailian' ? [key] : [app, xfKey, secret]
@@ -96,7 +129,7 @@ export function Connections({
         return
       }
     }
-    onSave(
+    void commit(
       {
         ...current,
         [tab]:
@@ -104,19 +137,19 @@ export function Connections({
             ? { key: key.trim(), region: keyRegion, workspace }
             : { app: app.trim(), key: xfKey.trim(), secret: secret.trim() },
       },
-      tab,
+      remember[tab],
     )
   }
   return (
     <dialog
       className="connect-dialog"
       ref={dialog}
-      onCancel={onClose}
+      onCancel={e => { if (saving) e.preventDefault(); else onClose() }}
       aria-labelledby="connect-title"
     >
       <div className="dialog-head">
         <h2 id="connect-title">语音服务设置</h2>
-        <button aria-label="关闭设置" className="icon-btn" onClick={onClose}>
+        <button aria-label="关闭设置" className="icon-btn" onClick={onClose} disabled={saving}>
           <X size={20} />
         </button>
       </div>
@@ -124,6 +157,7 @@ export function Connections({
         {(['bailian', 'xfyun'] as const).map((id) => (
           <button
             key={id}
+            disabled={saving}
             aria-pressed={tab === id}
             onClick={() => {
               setTab(id)
@@ -135,6 +169,7 @@ export function Connections({
         ))}
       </div>
       <form onSubmit={save}>
+        <fieldset disabled={saving} onPaste={pasteXfyun}>
         {tab === 'bailian' ? (
           <>
             <p>
@@ -203,6 +238,7 @@ export function Connections({
                 autoComplete="off"
                 autoCapitalize="none"
                 spellCheck={false}
+                placeholder="可将带名称的三项凭据一起粘贴"
                 value={app}
                 onChange={(e) => setApp(e.target.value)}
                 required
@@ -233,10 +269,16 @@ export function Connections({
         {server[tab] && (
           <p className="good-msg">服务端已配置此服务，可直接使用。</p>
         )}
+        <label className="remember-option">
+          <input type="checkbox" checked={remember[tab]}
+            onChange={e => setRemember({ ...remember, [tab]: e.target.checked })} />
+          在这台设备记住{tab === 'xfyun' ? '讯飞' : '百炼'}凭据
+        </label>
         <p className="settings-note">
-          {direct
-            ? (tab === 'xfyun' ? '浏览器在本机用 APISecret 签名，提交时直连讯飞。' : '提交时，浏览器把原句和 Key 直接发给阿里云。') + '密钥只在当前标签页内存中使用，刷新即清除。'
-            : '密钥只在当前标签页内存中使用，刷新即清除。提交时经本站服务端调用所选平台，计入对应账号。'}
+          {remember[tab]
+            ? '此浏览器下次会自动载入，请只在自己的设备上启用。同源网页也可能访问本机保存的凭据。'
+            : '仅在当前标签页使用，刷新后需重新填写。'}
+          {direct ? '提交时直连所选服务商。' : '提交时经本站服务端调用所选平台。'}
         </p>
         {error && (
           <div role="alert" className="error">
@@ -244,23 +286,24 @@ export function Connections({
           </div>
         )}
         <div className="dialog-actions">
-          {current[tab] && (
+          {(current[tab] || remembered[tab]) && (
             <button
               type="button"
               className="text-btn"
               onClick={() => {
                 const next = { ...current }
                 delete next[tab]
-                onSave(next, tab)
+                void commit(next, false)
               }}
             >
-              移除本页密钥
+              移除{tab === 'xfyun' ? '讯飞' : '百炼'}凭据
             </button>
           )}
           <button className="solid" type="submit">
-            本次使用
+            {saving ? '正在保存' : remember[tab] ? '保存到此设备' : '本次使用'}
           </button>
         </div>
+        </fieldset>
       </form>
     </dialog>
   )

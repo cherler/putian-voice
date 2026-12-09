@@ -26,6 +26,8 @@ jobs:
       - run: npm ci
       - run: node --test tests/voice.test.mjs
       - run: npm run build:pages
+      - run: npx playwright install --with-deps --only-shell chromium
+      - run: node --test tests/studio-browser.test.mjs
       - uses: actions/upload-pages-artifact@v4
         with:
           path: dist-pages

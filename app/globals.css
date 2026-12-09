@@ -55,12 +55,14 @@ button:focus-visible,
 a:focus-visible,
 summary:focus-visible,
 input:focus-visible,
-select:focus-visible {
+select:focus-visible,
+textarea:focus-visible {
   outline: 3px solid #719c81;
   outline-offset: 3px;
 }
 h1,
 h2,
+h3,
 p {
   margin: 0;
 }
@@ -183,7 +185,7 @@ button {
   overflow: hidden;
   border-radius: 15px;
   background: #e4eee5;
-  min-height: 180px;
+  min-height: 142px;
   display: flex;
   align-items: center;
   border: 1px solid #d0ddd1;
@@ -210,36 +212,25 @@ button {
   font: 800 clamp(35px, 4.7vw, 62px) / 1.22 var(--serif);
   letter-spacing: -0.045em;
 }
-.verb {
-  font-weight: 500;
-  font-size: 0.67em;
-  margin: 0 0.15em;
-  color: #42665a;
-  vertical-align: 0.05em;
+.direction-links {
+  display: none;
 }
-.mast-copy p {
-  color: #3d5a50;
-  margin-top: 11px;
-  font-size: 1rem;
-  font-weight: 500;
+.duplex {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  column-gap: 18px;
+  margin-top: 22px;
 }
-.desk {
-  scroll-margin-top: 8px;
-}
-.direction-switch {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  margin-top: 12px;
-  padding: 6px 12px;
-  border: 1px solid #9ab5a4;
-  border-radius: 20px;
-  background: #f7fbf5e8;
-  color: var(--pine);
-  font-size: 0.87rem;
-}
-.reverse-workspace {
-  margin-top: 20px;
+.direction-panel {
+  min-width: 0;
+  display: grid;
+  grid-template-rows: subgrid;
+  grid-row: span 2;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  overflow: hidden;
+  scroll-margin-top: 12px;
 }
 .text-source label,
 .native-audio small {
@@ -250,7 +241,7 @@ button {
 }
 .text-source textarea {
   width: 100%;
-  min-height: 76px;
+  min-height: 140px;
   margin-bottom: 12px;
   resize: vertical;
   border: 1px solid #bfcfc2;
@@ -284,7 +275,7 @@ button {
   border-radius: 11px;
 }
 .engine-bar {
-  margin: 24px 0 15px;
+  margin: 0 0 15px;
 }
 .engine-bar button,
 .engine-bar > a,
@@ -314,14 +305,6 @@ button {
   color: var(--ink);
   box-shadow: 0 1px 3px #123c2f18;
 }
-.workspace {
-  display: grid;
-  grid-template-columns: 1.09fr 1fr;
-  gap: 18px;
-  align-items: stretch;
-}
-.input-card,
-.output-card,
 .phrasebook {
   min-width: 0;
   background: var(--panel);
@@ -330,12 +313,20 @@ button {
 }
 .input-card,
 .output-card {
+  min-width: 0;
   padding: clamp(18px, 2.2vw, 29px);
 }
 .output-card {
   display: flex;
   flex-direction: column;
-  background: linear-gradient(180deg, #fff, #fff 65%, #fbfcfa);
+  background: #f1f6f1;
+  border-top: 1px solid var(--line);
+}
+.output-card .card-head {
+  margin-bottom: 4px;
+}
+.output-card h3 {
+  font: 650 1.05rem/1.45 var(--serif);
 }
 .card-head,
 .card-head > div,
@@ -488,49 +479,29 @@ button {
 }
 .result-body {
   flex: 1;
-  min-height: 177px;
+  min-height: 48px;
 }
 .empty-result {
-  height: 100%;
-  min-height: 165px;
+  min-height: 48px;
   display: flex;
   flex-direction: column;
   align-items: flex-start;
   justify-content: center;
-  padding: 12px 4px 23px;
+  padding: 9px 0;
 }
 .empty-result p {
-  font: 600 1.42rem/1.55 var(--serif);
+  font: 500 1.06rem/1.55 var(--serif);
   color: #405e50;
 }
-.empty-result small {
-  margin-top: 6px;
+.correction {
+  margin: 4px 0 8px;
+}
+.correction p {
   color: var(--muted);
-  font-size: 0.9rem;
-  max-width: 33em;
+  overflow-wrap: anywhere;
 }
-.sound-quote {
-  height: 30px;
-  display: flex;
-  align-items: center;
-  gap: 3px;
-  margin-bottom: 12px;
-}
-.sound-quote i {
-  display: block;
-  width: 4px;
-  height: 8px;
-  border-radius: 2px;
-  background: #7caa8d;
-}
-.sound-quote i:nth-child(2) {
-  height: 18px;
-}
-.sound-quote i:nth-child(3) {
-  height: 27px;
-}
-.sound-quote i:nth-child(4) {
-  height: 14px;
+.correction textarea {
+  min-height: 72px;
 }
 .translation {
   margin: 20px 0;
@@ -672,6 +643,24 @@ button {
   background: #fff;
   box-shadow: 0 18px 100px #0a2d3040;
 }
+.connect-dialog fieldset {
+  min-width: 0;
+  border: 0;
+  padding: 0;
+  margin: 0;
+}
+.connect-dialog label.remember-option {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 18px;
+}
+.connect-dialog .remember-option input {
+  width: 18px;
+  min-height: 18px;
+  margin: 0;
+  accent-color: var(--pine);
+}
 .connect-dialog::backdrop {
   background: rgb(12 36 32/0.4);
 }
@@ -693,7 +682,7 @@ button {
   align-items: center;
   font-size: 0.9rem;
 }
-.connect-dialog form > label,
+.connect-dialog fieldset > label,
 .connect-dialog details {
   margin-top: 12px;
 }
@@ -744,8 +733,8 @@ button {
   .masthead {
     min-height: 153px;
   }
-  .workspace {
-    gap: 12px;
+  .duplex {
+    column-gap: 12px;
   }
   .card-head {
     align-items: flex-start;
@@ -759,9 +748,7 @@ button {
   .result-tools {
     gap: 5px;
   }
-  .engine-bar {
-    margin-top: 18px;
-  }
+
   .coast {
     left: 23%;
   }
@@ -818,7 +805,7 @@ button {
     background-position: 74% 60%;
   }
   .engine-bar {
-    margin: 15px 0 10px;
+    margin: 0 0 10px;
     width: 100%;
     padding: 3px;
   }
@@ -829,13 +816,27 @@ button {
     padding: 4px 7px;
     font-size: 0.87rem;
   }
-  .workspace {
-    grid-template-columns: minmax(0, 1fr);
+  .duplex {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    margin-top: 14px;
+  }
+  .direction-panel {
+    display: block;
+  }
+  .direction-links {
+    display: flex;
+    gap: 18px;
+    margin-top: 8px;
+    font-size: 0.9rem;
+  }
+  .text-source textarea {
+    min-height: 84px;
   }
   .input-card,
   .output-card {
     padding: 16px;
-    border-radius: 11px;
   }
   .card-head {
     margin-bottom: 12px;
@@ -857,13 +858,10 @@ button {
   }
   .result-body,
   .empty-result {
-    min-height: 95px;
+    min-height: 42px;
   }
   .empty-result {
     padding: 10px 0;
-  }
-  .sound-quote {
-    display: none;
   }
   .empty-result p {
     font-size: 1.15rem;
