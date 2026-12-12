@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { ExternalLink, X } from 'lucide-react'
 import type { Cloud, Credentials } from '../lib/device-credentials'
+import type { RelayConnection, RouteChoice } from './relay-connection'
 
 export type Engine = 'bailian' | 'local' | 'xfyun'
 export type { Cloud, Credentials }
@@ -31,6 +32,8 @@ type Props = {
   remembered: Record<Cloud, boolean>
   server: ServerStatus
   direct?: boolean
+  relay?: RelayConnection
+  onRelay: (provider: Cloud) => void
   onSave: (value: Credentials, provider: Cloud, remember: boolean) => Promise<void>
   onClose: () => void
 }
@@ -40,6 +43,7 @@ export function Connections({
   remembered,
   server,
   direct = false,
+  relay, onRelay,
   onSave,
   onClose,
 }: Props) {
@@ -54,6 +58,9 @@ export function Connections({
   const [error, setError] = useState('')
   const [remember, setRemember] = useState(remembered)
   const [saving, setSaving] = useState(false)
+  const [view, setView] = useState<RouteChoice | null>(null)
+  const [code, setCode] = useState('')
+  const showingRelay = !!relay && (view ?? relay.mode(tab, current)) === 'relay'
   const writing = useRef(false)
   useEffect(() => {
     dialog.current?.showModal()
@@ -140,6 +147,14 @@ export function Connections({
       remember[tab],
     )
   }
+  async function unlock(e: React.FormEvent) {
+    e.preventDefault()
+    if (!relay || writing.current) return
+    writing.current = true; setSaving(true); setError('')
+    try { await relay.unlock(code); setCode('') }
+    catch (err) { setError(err instanceof Error ? err.message : '暂时无法验证口令。') }
+    finally { writing.current = false; setSaving(false) }
+  }
   return (
     <dialog
       className="connect-dialog"
@@ -161,6 +176,7 @@ export function Connections({
             aria-pressed={tab === id}
             onClick={() => {
               setTab(id)
+              setView(null)
               setError('')
             }}
           >
@@ -168,6 +184,32 @@ export function Connections({
           </button>
         ))}
       </div>
+      {relay && <div className="route-choice" role="group" aria-label="凭据来源">
+        {(['relay', 'direct'] as const).map(choice => <button type="button" key={choice} disabled={saving}
+          aria-pressed={(showingRelay ? 'relay' : 'direct') === choice}
+          onClick={() => { setView(choice); setError(''); setCode('') }}>
+          {choice === 'relay' ? '服务器中转' : '个人密钥'}
+        </button>)}
+      </div>}
+      {showingRelay && relay ? <div className="relay-config">
+        <p>{relay.state === 'offline' ? '暂时连不上北京中转。' : !relay.status ? '正在检查北京中转…'
+          : relay.status[tab] ? (tab === 'xfyun' ? '录音经北京 ECS 送往讯飞实时听写。' : '原句或录音经北京 ECS 送往百炼翻译。')
+          : '服务器尚未配置' + (tab === 'xfyun' ? '讯飞' : '百炼') + '。'}</p>
+        {relay.status && <p role="status">{relay.status.unlimited ? '已凭口令免限额 · 本标签页有效，最长 12 小时'
+          : '今日公共额度剩余 ' + relay.status.remaining + ' / ' + relay.status.dailyLimit + ' 次，北京时间零点重置。'}</p>}
+        {relay.status?.unlimited ? <button type="button" className="text-btn" onClick={relay.lock}>退出免限额</button>
+          : relay.status?.passEnabled && <form onSubmit={unlock}>
+            <label>免限额口令（可选）
+              <input type="password" autoComplete="off" maxLength={128} value={code} onChange={e => setCode(e.target.value)} />
+            </label>
+            <button className="quiet" disabled={saving || !code.trim()} type="submit">验证口令</button>
+          </form>}
+        {error && <div className="error" role="alert">{error}</div>}
+        <div className="dialog-actions">
+          <button type="button" className="text-btn" disabled={saving} onClick={() => void relay.refresh()}>刷新状态</button>
+          <button type="button" className="solid" disabled={saving || !relay.status?.[tab]} onClick={() => onRelay(tab)}>使用服务器中转</button>
+        </div>
+      </div> :
       <form onSubmit={save}>
         <fieldset disabled={saving} onPaste={pasteXfyun}>
         {tab === 'bailian' ? (
@@ -304,7 +346,7 @@ export function Connections({
           </button>
         </div>
         </fieldset>
-      </form>
+      </form>}
     </dialog>
   )
 }

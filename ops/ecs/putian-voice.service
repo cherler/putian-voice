@@ -1,0 +1,23 @@
+[Unit]
+Description=Pusheng voice translation relay
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+DynamicUser=yes
+WorkingDirectory=/opt/putian-voice
+StateDirectory=putian-voice
+StateDirectoryMode=0700
+EnvironmentFile=-/etc/putian-voice/voice.env
+ExecStart=/opt/putian-voice/node /opt/putian-voice/relay/server.mjs
+Restart=on-failure
+RestartSec=3
+UMask=0077
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target

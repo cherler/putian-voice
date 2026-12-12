@@ -15,7 +15,32 @@
 - **普通话译莆田话**可输入文字或录一段普通话。文字由千问 Plus 翻译，录音由千问 Omni 处理。译文作为待母语者核对的候选说法。输入与本机某条已保存原声的普通话意思相符时可直接听该录音。有莆仙话本地系统语音的设备也能朗读译文。其他句子的方言发音目前可能不可用。[百炼语音合成语种](https://help.aliyun.com/zh/model-studio/tts-model/)
 - **本机常用句**可匹配自己教过的九秒以内的短句。上传或录音后有匹配即显示已确认的意思，无需 API。「教一句」保存声音特征和自己确认的意思。勾选保留原声可供反向播放。数据存在当前浏览器的 IndexedDB，删除该句会同时删除相关录音。
 
-「接入设置」对两个翻译方向生效。每个服务可单独选择「本次使用」或「在这台设备记住」。后者使用 Web Crypto 的 AES-GCM 和不可导出密钥，将加密凭据保存在该浏览器的 IndexedDB。解密密钥也在同源存储中，同源脚本或能使用这个浏览器配置的人仍可能调用服务。请在自己的设备上启用。取消勾选并保存可改为仅本页使用，也可以直接移除该服务的凭据。百炼可选择北京或新加坡，有专属 API Host 时可填业务空间 ID。[百炼密钥](https://help.aliyun.com/zh/model-studio/get-api-key)
+「接入设置」对两个翻译方向生效。每个平台可以单独选择「服务器中转」或「个人密钥」。初次使用优先采用已配置的北京中转，已有个人凭据的服务继续直连。切换到中转也会保留原来的个人配置。个人凭据可选「本次使用」或「在这台设备记住」。后者用 Web Crypto 的 AES-GCM 和不可导出密钥加密后保存在本机 IndexedDB，同源脚本或能使用此浏览器配置的人仍可能调用服务。取消勾选并保存可改为仅本页使用。百炼支持北京、新加坡及专属业务空间。[百炼密钥](https://help.aliyun.com/zh/model-studio/get-api-key)
+
+### 公共中转与免限额口令
+
+使用北京中转时，录音或文字经 `api.xiamimate.com` 转发给所选服务商。莆声中转在内存处理原句和录音，持久保存的用量记录只有日期和次数。默认每天共享 60 次上游调用，北京时间零点重置。一次讯飞听写再交给百炼翻译共计两次，校正后重译只计一次。发往服务商的尝试计入额度，即使未得到可用译文。额度用完后仍可使用自己的密钥或本机常用句。
+
+在「接入设置 → 服务器中转」输入免限额口令并点「验证口令」，两个方向和两家服务共用该授权。凭口令发起的调用不占用公共额度，公共额度用完后也能继续。授权在当前标签页最长有效 12 小时，浏览器只保存临时令牌。更换服务器口令会让旧令牌失效。服务商自己的余额、权限和限流仍然适用。
+
+### 管理员更新 ECS 密钥
+
+本机私有文件 `~/.config/xiamimate/providers.env` 使用权限 `0600`，每行一项，等号右侧直接填写。莆声同步以下字段。
+
+```dotenv
+DASHSCOPE_API_KEY=
+BAILIAN_REGION=cn-beijing
+BAILIAN_WORKSPACE=
+XFYUN_APP_ID=
+XFYUN_API_KEY=
+XFYUN_API_SECRET=
+PUSHENG_UNLIMITED_CODE=
+PUSHENG_DAILY_LIMIT=60
+```
+
+在仓库根目录运行 `python3 ops/ecs/sync-config.py`，会通过已验证主机指纹的 SSH 更新北京 ECS 的 `/etc/putian-voice/voice.env` 并重启莆声服务。工具支持 `--file`、`--host` 和 `--known-hosts`。本机文件可同时存放其他项目的配置，例如 `MINIMAX_API_KEY`，同步器仅读取并传送莆声字段。将日额度改为 0 可暂停公共调用，口令调用继续有效。
+
+首次部署时，将 `relay/`、`ops/ecs/` 和 `lib/{pcm-wav.mjs,voice-service.ts,xfyun-stream.ts}` 放入服务器上的同一项目目录，以 root 运行 `sh ops/ecs/install.sh`。服务仅监听回环端口 7861，由现有域名的 Nginx 转发 `/api/voice/`。需要 Node.js 22.18 或更新版本，可用 `NODE_BINARY` 指定可执行文件。可以访问[中转状态](https://api.xiamimate.com/api/voice/status)核对已配置的平台和公共余量。
 
 ## 翻译效果怎么核对
 
@@ -23,7 +48,7 @@
 
 ## 讯飞转写
 
-GitHub Pages 使用讯飞「实时语音转写大模型」。在「接入设置」将开通该服务的 APPID、APIKey 和 APISecret 连同字段名一起粘贴到 APPID 输入框，即可填好三项。浏览器在本机签名，分帧将 16 kHz 单声道 PCM 音频送到讯飞，收到完整听写后才提交文字翻译。本地完整版的服务端使用「录音文件转写大模型」，可续查已提交的订单。[实时转写](https://static.xfyun.cn/doc/spark/asr_llm/rtasr_llm.html) · [文件转写](https://static.xfyun.cn/doc/spark/asr_llm/Ifasr_llm.html)
+试玩页的两种接入方式都使用讯飞「实时语音转写大模型」。个人模式由浏览器签名，中转模式由 ECS 签名并分帧发送 16 kHz 单声道 PCM 音频。两者都在收到完整听写后才提交文字翻译。个人模式可将 APPID、APIKey 和 APISecret 连同字段名一起粘贴到 APPID 输入框。本地完整版的原有服务端使用「录音文件转写大模型」，可续查已提交的订单。[实时转写](https://static.xfyun.cn/doc/spark/asr_llm/rtasr_llm.html) · [文件转写](https://static.xfyun.cn/doc/spark/asr_llm/Ifasr_llm.html)
 
 ## 本地运行
 
@@ -37,4 +62,4 @@ GitHub Pages 使用讯飞「实时语音转写大模型」。在「接入设置�
 
 推送到 `main` 后，GitHub Actions 会运行测试、执行 `npm run build:pages`，并把生成的 `dist-pages/` 发布到 Pages。构建和发布均无需百炼或讯飞密钥。
 
-Pages 直接连接所选服务商，GitHub 只提供静态文件。设备上保存过的凭据可在接入设置中移除。录音可通过「保存原声」保存在自己的设备。[百炼密钥保护指南](https://help.aliyun.com/zh/model-studio/api-key-leak-prevention)
+GitHub 只提供静态文件。试玩页按所选方式连接北京 ECS 或直接连接服务商。设备上保存过的凭据可在接入设置中移除。录音可通过「保存原声」保存在自己的设备。[百炼密钥保护指南](https://help.aliyun.com/zh/model-studio/api-key-leak-prevention)

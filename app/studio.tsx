@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { AudioLines, BookOpen, Plus, Settings2, Trash2, X } from 'lucide-react'
 import { Connections, type ServerStatus } from './connections'
+import { useRelay } from './relay-connection'
 import { TranslationPanel, type PanelActions } from './translation-panel'
 import { forgetCredential, readRemembered, rememberCredential, type Cloud, type Credentials } from '../lib/device-credentials'
 import { erasePhrase, readSamples } from '../lib/phrase-store'
@@ -22,6 +23,7 @@ function replaceService(keys: Credentials, provider: Cloud, source: Credentials)
 export default function Studio({ directBailian }: { directBailian?: typeof translateDirect } = {}) {
   const pages = !!directBailian
   const [settings, setSettings] = useState<Cloud | null>(null)
+  const relay = useRelay(pages, settings !== null)
   const [accounts, setAccounts] = useState({
     keys: {} as Credentials, remembered: emptyFlags, ready: false,
   })
@@ -124,7 +126,9 @@ export default function Studio({ directBailian }: { directBailian?: typeof trans
     if (remember) await rememberCredential(provider, next)
     else if (wasSaved) await forgetCredential(provider)
     revisions.current[provider]++
-    if (JSON.stringify(accounts.keys[provider]) !== JSON.stringify(next[provider])) {
+    if (pages) relay.choose(provider, next[provider] ? 'direct' : undefined)
+    if (JSON.stringify(accounts.keys[provider]) !== JSON.stringify(next[provider]) ||
+        (pages && next[provider] && relay.mode(provider, accounts.keys) === 'relay')) {
       forward.current?.credentialsChanged(provider)
       backward.current?.credentialsChanged(provider)
     }
@@ -148,8 +152,23 @@ export default function Studio({ directBailian }: { directBailian?: typeof trans
   }
 
   const terms = [...new Set([...samples].sort((a, b) => b.added - a.added).map(s => s.text))]
+  const activeKeys = { ...accounts.keys }, activeServer = { ...server }
+  if (pages) for (const id of providers) {
+    if (relay.mode(id, accounts.keys) === 'relay') {
+      delete activeKeys[id]
+      activeServer[id] = !!relay.status?.[id]
+    }
+  }
+  function selectRelay(provider: Cloud) {
+    forward.current?.credentialsChanged(provider)
+    backward.current?.credentialsChanged(provider)
+    relay.choose(provider, 'relay')
+    setSettings(null)
+    setNotice((provider === 'xfyun' ? '讯飞' : '百炼') + '已切换到北京中转。')
+  }
   const shared = {
-    directBailian, keys: accounts.keys, server, settingsReady: accounts.ready,
+    directBailian, keys: activeKeys, server: activeServer, relayToken: relay.token,
+    checkingRelay: pages && relay.state === 'checking', settingsReady: accounts.ready,
     openSettings: setSettings, samples, setSamples, storeError, setStoreError, takeMic, releaseMic,
   }
   return (
@@ -257,7 +276,8 @@ export default function Studio({ directBailian }: { directBailian?: typeof trans
         )}
       </section>
       {settings && <Connections start={settings} current={accounts.keys} remembered={accounts.remembered}
-        server={server} direct={pages} onClose={() => setSettings(null)} onSave={saveAccount} />}
+        server={server} direct={pages} relay={pages ? relay : undefined} onRelay={selectRelay}
+        onClose={() => setSettings(null)} onSave={saveAccount} />}
     </main>
   )
 }

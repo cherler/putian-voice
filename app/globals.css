@@ -649,6 +649,11 @@ button {
   padding: 0;
   margin: 0;
 }
+.route-choice { display:flex; gap:6px; margin:16px 0 8px }
+.route-choice button { flex:1; padding:8px; border:1px solid var(--line); border-radius:8px; background:transparent; color:var(--muted); cursor:pointer }
+.route-choice button[aria-pressed='true'] { color:var(--pine); border-color:var(--pine); font-weight:650 }
+.relay-config form { margin:15px 0 }
+.relay-config .quiet { margin:8px 0 0 }
 .connect-dialog label.remember-option {
   display: flex;
   align-items: center;

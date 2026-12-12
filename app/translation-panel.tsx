@@ -35,6 +35,7 @@ import {
 import { Wave } from './wave'
 import type { TargetLanguage, Translation, translateDirect } from '../lib/voice-service'
 import { transcribeXfyun } from '../lib/xfyun-stream'
+import { ecsCall } from '../lib/ecs-voice'
 import { isPutianVoice, recordingFor } from '../lib/putian-playback'
 
 type Result = {
@@ -135,6 +136,8 @@ type Props = {
   direction: TargetLanguage
   keys: Credentials
   server: ServerStatus
+  relayToken: string
+  checkingRelay: boolean
   directBailian?: typeof translateDirect
   openSettings: (provider: Cloud) => void
   settingsReady: boolean
@@ -150,7 +153,7 @@ type Props = {
 }
 
 export function TranslationPanel({
-  direction, keys, server, directBailian, openSettings, settingsReady,
+  direction, keys, server, relayToken, checkingRelay, directBailian, openSettings, settingsReady,
   samples, setSamples, storeError, setStoreError, otherMicBusy, takeMic, releaseMic, quietOther, ref,
 }: Props) {
   const reverse = direction === 'putian'
@@ -204,6 +207,7 @@ export function TranslationPanel({
   const translatingTranscript = engine === 'xfyun' && !!results.xfyun?.heard
   const requiredCloud: Cloud = engine === 'xfyun' && !translatingTranscript ? 'xfyun' : 'bailian'
   const configured = translatingTranscript ? hasBailian : engine === 'local' || !!keys[engine] || server[engine]
+  const checkingService = checkingRelay && !configured && engine !== 'local'
   const busy = phase !== 'idle',
     recording = phase === 'recording'
   const resultText = (reverse ? result?.putian : result?.mandarin) || ''
@@ -439,6 +443,7 @@ export function TranslationPanel({
   }
   function translate(input: string | Blob, target: TargetLanguage, signal: AbortSignal) {
     if (directBailian) {
+      if (server.bailian) return ecsCall<Translation>(target === 'putian' ? 'to-putian' : 'to-mandarin', input, relayToken, signal)
       if (!keys.bailian) throw Error('请先接入百炼。')
       return directBailian(input, target, keys.bailian, signal)
     }
@@ -503,6 +508,11 @@ export function TranslationPanel({
         return
       }
       if (pages) {
+        if (server.xfyun) {
+          const { heard } = await ecsCall<{ heard: string }>('transcribe', clip.wav, relayToken, controller.signal)
+          await finishTranscript(heard)
+          return
+        }
         if (!keys.xfyun) throw Error('请先接入讯飞。')
         await finishTranscript(await transcribeXfyun(clip.wav, keys.xfyun, controller.signal))
         return
@@ -629,7 +639,7 @@ export function TranslationPanel({
               ? '本机匹配'
               : engine === 'xfyun'
                 ? '讯飞开放平台'
-                : '阿里云百炼'}
+                : '阿里云百炼'}{pages && engine !== 'local' && (server[engine] ? ' · 北京中转' : keys[engine] ? ' · 个人直连' : '')}
           </span>
         </div>
         {!reverse && <div className="engine-bar" role="group" aria-label="识别方式">
@@ -778,7 +788,7 @@ export function TranslationPanel({
             <>
               <button
                 className="solid send"
-                disabled={busy || (!settingsReady && engine !== 'local') || (!clip && !(reverse && draft.trim()) && configured)}
+                disabled={busy || checkingService || (!settingsReady && engine !== 'local') || (!clip && !(reverse && draft.trim()) && configured)}
                 onClick={() => {
                   if (!configured) openSettings(requiredCloud)
                   else void run()
@@ -795,7 +805,7 @@ export function TranslationPanel({
                 )}
                 {phase === 'sending'
                   ? engine === 'xfyun' && !translatingTranscript ? '正在听写' : '正在翻译'
-                  : !configured
+                  : checkingService ? '正在检查语音服务' : !configured
                     ? translatingTranscript ? '接入百炼翻译原文' : '接入' + cloudName
                     : engine === 'local'
                       ? '匹配常用句'

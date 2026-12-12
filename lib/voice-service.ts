@@ -49,6 +49,7 @@ class Problem extends Error {
     this.status = status
   }
 }
+export { Problem as VoiceProblem }
 const answer = (data: unknown, status = 200) =>
   Response.json(data, {
     status,
@@ -254,6 +255,7 @@ async function requestTranslation(
   target: ReturnType<typeof bailianTarget>,
   signal: AbortSignal,
   f: Fetch,
+  maxTokens?: number,
 ): Promise<Translation> {
   const instruction = translationInstruction(language)
   const requestBody = typeof input === 'string'
@@ -283,7 +285,7 @@ async function requestTranslation(
       Authorization: 'Bearer ' + target.key,
       'Content-Type': 'application/json',
     },
-    body: JSON.stringify(requestBody),
+    body: JSON.stringify(maxTokens ? { ...requestBody, max_tokens: maxTokens } : requestBody),
   })
   if (!response.ok) {
     const data = (await response.json().catch(() => null)) as {
@@ -306,6 +308,7 @@ export async function translateDirect(
   connection: BailianConnection,
   signal: AbortSignal,
   f: Fetch = fetch,
+  maxTokens?: number,
 ): Promise<Translation> {
   const target = bailianTarget(connection)
   let input: string | Uint8Array
@@ -316,7 +319,7 @@ export async function translateDirect(
     checkWav(input)
   }
   try {
-    return await withDeadline(signal, (s) => requestTranslation(input, language, target, s, f))
+    return await withDeadline(signal, (s) => requestTranslation(input, language, target, s, f, maxTokens))
   } catch (error) {
     if (error instanceof Problem) throw error
     throw Error('浏览器未能取得百炼回复，请检查网络、地域或业务空间的跨域权限。')

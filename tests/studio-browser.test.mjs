@@ -24,7 +24,7 @@ const wav = encodeWav(Float32Array.from({ length: 19200 }, (_, i) =>
   0.32 * Math.sin(Math.PI * i / 19200) ** 2 * Math.sin(i * (0.09 + 0.000002 * i))))
 const fixture = { name: 'test.wav', mimeType: 'audio/wav', buffer: Buffer.from(await wav.arrayBuffer()) }
 const cloudURL = 'https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions'
-async function desk(t, init) {
+async function desk(t, init, relay) {
   const ctx = await browser.newContext({ permissions: ['microphone'], serviceWorkers: 'block' })
   t.after(() => ctx.close())
   if (init) await ctx.addInitScript(init)
@@ -32,6 +32,13 @@ async function desk(t, init) {
   const appOrigin = new URL(base).origin
   await ctx.route('**/*', async route => {
     const req = route.request(), url = new URL(req.url())
+    if (relay && url.origin === 'https://api.xiamimate.com') {
+      const headers = { 'access-control-allow-origin': appOrigin, 'access-control-allow-methods': 'GET, POST',
+        'access-control-allow-headers': 'authorization,content-type,cache-control,pragma' }
+      if (req.method() === 'OPTIONS') return route.fulfill({ status: 204, headers })
+      const response = relay(url.pathname, req)
+      return route.fulfill({ status: response.status || 200, headers, json: response.body })
+    }
     if (url.protocol === 'blob:' || (url.origin === appOrigin && req.method() === 'GET')) return route.continue()
     if (url.href !== cloudURL) return route.abort()
     const headers = {
@@ -71,6 +78,47 @@ async function desk(t, init) {
   await Promise.all([forward.waitFor(), reverse.waitFor()])
   return { ctx, page, calls, forward, reverse }
 }
+
+test('ECS guest quota, shared pass, per-provider direct credentials and ASR retries stay independent', async t => {
+  let remaining = 1, audio = 0, lockedCalls = 0
+  const uploads = []
+  const relay = (path, req) => {
+    const h = req.headers(), unlimited = h.authorization === 'Bearer fixture-session'
+    assert.ok(!Object.keys(h).some(k => k.startsWith('x-voice-')))
+    if (path.endsWith('/status')) return { body:{ bailian:true,xfyun:true,unlimited,passEnabled:true,dailyLimit:1,remaining } }
+    if (path.endsWith('/unlock')) {
+      assert.equal(req.postData(), 'fixture-pass');return {body:{token:'fixture-session'}}
+    }
+    uploads.push(path)
+    if (!unlimited && remaining <= 0) {lockedCalls++;return {status:429,body:{error:'今天的公共额度已用完。',code:'daily_limit'}}}
+    if (!unlimited) remaining--
+    if (path.endsWith('/transcribe')) {audio++;return {body:{heard:'中转听写'}}}
+    return {body:{status:'clear', text:'中转译文',heard:''}}
+  }
+  const { page,forward,reverse,calls } = await desk(t, undefined, relay)
+  await forward.getByText('讯飞开放平台 · 北京中转').waitFor()
+  await field(forward,'上传音频文件').setInputFiles(fixture)
+  await button(forward,'识别并译成普通话').click()
+  await forward.getByText('今天的公共额度已用完。').waitFor()
+  await forward.getByText('中转听写',{exact:true}).waitFor()
+  assert.equal(audio,1);assert.equal(lockedCalls,1)
+  await button(page,'接入设置').click()
+  const modal=page.getByRole('dialog')
+  await field(modal,'免限额口令（可选）').fill('fixture-pass');await button(modal,'验证口令').click()
+  await modal.getByText(/已凭口令免限额/).waitFor();await button(modal,'使用服务器中转').click()
+  await button(forward,'翻译听写原文').click()
+  await forward.getByText('中转译文',{exact:true}).waitFor();assert.equal(audio,1)
+  await field(reverse,'输入文字，或在下方录音').fill('早上好');await button(reverse,'译成莆田话').click()
+  await reverse.getByText('中转译文',{exact:true}).waitFor()
+  await page.reload({waitUntil:'domcontentloaded'})
+  await button(page,'接入设置').click();await modal.getByText(/已凭口令免限额/).waitFor()
+  await button(modal,'阿里云百炼').click();await button(modal,'个人密钥').click()
+  await field(modal,'API Key').fill('my-browser-key');await button(modal,'本次使用').click()
+  await field(reverse,'输入文字，或在下方录音').fill('换一条路线');await button(reverse,'译成莆田话').click()
+  await reverse.getByText('反向测试译文',{exact:true}).waitFor()
+  assert.equal(calls.text.at(-1),'换一条路线')
+  assert.deepEqual(uploads,['/api/voice/transcribe','/api/voice/to-mandarin','/api/voice/to-mandarin','/api/voice/to-putian'])
+})
 
 test('both directions share a single configuration, retain each draft and reuse corrected ASR', async t => {
   const { page, calls, forward, reverse } = await desk(t)
