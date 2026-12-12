@@ -1,0 +1,23 @@
+[Unit]
+Description=Xiamimate project assistants
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+DynamicUser=yes
+WorkingDirectory=/opt/xiamimate-llm
+StateDirectory=xiamimate-llm
+StateDirectoryMode=0700
+EnvironmentFile=/etc/xiamimate-llm/projects.env
+ExecStart=/opt/xiamimate-llm/node /opt/xiamimate-llm/relay/projects/server.mjs
+Restart=on-failure
+RestartSec=3
+UMask=0077
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target

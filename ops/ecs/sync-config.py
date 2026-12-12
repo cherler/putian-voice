@@ -1,4 +1,4 @@
-"""Send only Pusheng's provider settings over verified SSH. Values never enter argv."""
+"""Send only the selected relay's required settings over verified SSH. Values never enter argv."""
 import argparse
 import json
 import os
@@ -12,9 +12,12 @@ parser = argparse.ArgumentParser()
 parser.add_argument('--file', type=Path, default=directory / 'providers.env')
 parser.add_argument('--host', default='root@39.107.122.47')
 parser.add_argument('--known-hosts', type=Path)
+parser.add_argument('--service', choices=('voice', 'projects'), default='voice')
 args = parser.parse_args()
 fields = ('DASHSCOPE_API_KEY', 'BAILIAN_REGION', 'BAILIAN_WORKSPACE', 'XFYUN_APP_ID',
           'XFYUN_API_KEY', 'XFYUN_API_SECRET', 'PUSHENG_UNLIMITED_CODE', 'PUSHENG_DAILY_LIMIT')
+if args.service == 'projects':
+    fields = ('DASHSCOPE_API_KEY', 'BAILIAN_REGION', 'BAILIAN_WORKSPACE', 'PUSHENG_UNLIMITED_CODE')
 settings = {}
 fd = os.open(args.file, os.O_RDONLY | os.O_NOFOLLOW)
 with os.fdopen(fd, encoding='utf-8') as source:
@@ -34,6 +37,8 @@ for name in ('DASHSCOPE_API_KEY','XFYUN_APP_ID','XFYUN_API_KEY','XFYUN_API_SECRE
 xf = [bool(settings.get(k)) for k in ('XFYUN_APP_ID','XFYUN_API_KEY','XFYUN_API_SECRET')]
 if any(xf) and not all(xf):
     raise SystemExit('请填全讯飞三项凭据，或将三项全部留空。')
+if args.service == 'projects' and (not settings.get('DASHSCOPE_API_KEY') or not settings.get('PUSHENG_UNLIMITED_CODE')):
+    raise SystemExit('五站中转需要百炼 Key 和莆声免限额口令。')
 if not settings.get('DASHSCOPE_API_KEY') and not all(xf):
     raise SystemExit('请至少配置一项语音服务。')
 if settings.get('BAILIAN_REGION') not in (None, '', 'cn-beijing', 'ap-southeast-1'):
@@ -61,5 +66,7 @@ cat > "$temp"
 mv -f "$temp" /etc/putian-voice/voice.env
 if systemctl is-active --quiet putian-voice.service; then systemctl restart putian-voice.service; fi
 """
+if args.service == 'projects':
+    install = install.replace('/etc/putian-voice', '/etc/xiamimate-llm').replace('/voice.env', '/projects.env').replace('putian-voice.service', 'xiamimate-llm.service')
 subprocess.run(ssh + ['--', args.host, install], input=content.encode('utf-8'), check=True)
-print('莆声配置已同步。')
+print('莆声配置已同步。' if args.service == 'voice' else '五站百炼中转配置已同步。')

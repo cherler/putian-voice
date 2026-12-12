@@ -42,6 +42,12 @@ PUSHENG_DAILY_LIMIT=60
 
 首次部署时，将 `relay/`、`ops/ecs/` 和 `lib/{pcm-wav.mjs,voice-service.ts,xfyun-stream.ts}` 放入服务器上的同一项目目录，以 root 运行 `sh ops/ecs/install.sh`。服务仅监听回环端口 7861，由现有域名的 Nginx 转发 `/api/voice/`。需要 Node.js 22.18 或更新版本，可用 `NODE_BINARY` 指定可执行文件。可以访问[中转状态](https://api.xiamimate.com/api/voice/status)核对已配置的平台和公共余量。
 
+### 五站的文字模型中转
+
+跨境运营、投资星仪、虾米看 AI、CS 课堂和模型工坊共用百炼 Qwen Plus。每站独享北京时间每天 60 次公共调用。请求通过校验并开始调用百炼时占用一次，打开面板、查看资料和验证口令免费。输入莆声口令后，当次授权有效期为 12 小时。莆声语音服务继续使用自己的计数文件。
+
+同一份私有配置可运行 `python3 ops/ecs/sync-config.py --service projects` 更新五站。此模式仅传送百炼 Key、地域、业务空间及免限额口令。首次部署在服务器源目录运行 `sh ops/ecs/install-projects.sh`，启动独立的 `xiamimate-llm.service`。Nginx 将 `/api/llm/` 转发到回环端口 7862。五份当日计数保存在 `/var/lib/xiamimate-llm/`；面板只在点「提问」时将所示资料和问题发给百炼，中转不记录问答正文。
+
 ## 翻译效果怎么核对
 
 新录音用独立的普通话意思判断人物、动作、否定和问句是否传达正确。一个可重复的例子是乡音苑「一二三木头人」的《莆田的一个故事》（2013）9.59–12.75 秒，参考意思为两人过几天结婚。本机 Qwen3-ASR-0.6B 的量化版误听为「个姑娘咬，心不高兴了。」。另一个说话人 Corey 的录音里，模型识别出「手机套餐」，也漏掉了关键信息。两份录音按来源页标注为莆田小片，仅用于独立核对。播放他人的录音请遵循来源的许可。[第一份录音与对译](https://phonemica.net/x/5437482a2bd553180882ab2f/0) · [第二份录音与对译](https://phonemica.net/x/5437480a2bd553180882aae4/0) · [乡音苑使用条款](https://phonemica.net/terms)

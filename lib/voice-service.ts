@@ -126,7 +126,7 @@ function bailianSettings(request: Request, env: Settings) {
     )?.trim() || ''
   return bailianTarget({ key, region, workspace })
 }
-function bailianTarget({ key, region, workspace }: BailianConnection) {
+export function bailianTarget({ key, region, workspace }: BailianConnection) {
   if (!validKey(key)) throw new Problem(428, '请先连接阿里云百炼 API Key。')
   if (!['cn-beijing', 'ap-southeast-1'].includes(region))
     throw new Problem(400, '请选择密钥所属的地域。')

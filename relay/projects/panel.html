@@ -1,0 +1,16 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>虾米伙伴 · AI 助手</title><link rel="stylesheet" href="panel.css"><script type="module" src="panel.js"></script></head>
+<body><main>
+  <header><strong id="topic">载入主题…</strong><span id="quota" aria-live="polite">连接中</span></header>
+  <section class="access"><button class="link" id="toggle" type="button" aria-expanded="false" aria-controls="unlock">使用莆声口令</button>
+    <form id="unlock" hidden><label for="phrase">免限额口令</label><div class="row"><input id="phrase" type="password" maxlength="128" autocomplete="off" required><button>解锁</button></div></form>
+  </section>
+  <form id="ask">
+    <details id="sources"><summary>查看本次资料</summary><label for="material">随问题发送的文字（可编辑）</label><textarea id="material" maxlength="6000" rows="4"></textarea></details>
+    <label for="question">你的问题</label><textarea id="question" maxlength="1200" rows="2" required></textarea>
+    <div class="row"><button class="primary" id="submit" disabled>提问</button><span id="provider">百炼 · Qwen Plus</span><button id="retry" type="button" class="link" hidden>重新连接</button></div>
+  </form>
+  <p id="notice" role="status"></p>
+  <section id="result" hidden><h2>回答</h2><div id="answer"></div></section>
+</main></body></html>
