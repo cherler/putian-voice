@@ -212,6 +212,11 @@ button {
   font: 800 clamp(35px, 4.7vw, 62px) / 1.22 var(--serif);
   letter-spacing: -0.045em;
 }
+.mast-copy p {
+  margin-top: 10px;
+  line-height: 1.55;
+  color: #345b53;
+}
 .direction-links {
   display: none;
 }

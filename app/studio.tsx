@@ -185,7 +185,8 @@ export default function Studio({ directBailian }: { directBailian?: typeof trans
       <section className="masthead" aria-labelledby="page-title">
         <div className="coast" aria-hidden="true" />
         <div className="mast-copy">
-          <h1 id="page-title">莆田话与普通话互译</h1>
+          <h1 id="page-title">莆田话互译实验</h1>
+          <p>莆田话可能听错。请核对原声和听写，译文仅供参考。</p>
           <nav className="direction-links" aria-label="跳到翻译方向">
             <a href="#to-mandarin">说莆田话</a><a href="#to-putian">说普通话</a>
           </nav>

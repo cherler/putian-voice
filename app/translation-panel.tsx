@@ -856,7 +856,7 @@ export function TranslationPanel({
           <div>
             <AudioLines size={19} />
             <h3 id={'result-' + direction}>
-              {reverse ? '莆田话参考译文' : '普通话译文'}
+              {reverse ? '莆田话参考译文' : '普通话参考译文'}
             </h3>
           </div>
           <span className="result-badge">

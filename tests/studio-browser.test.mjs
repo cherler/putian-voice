@@ -76,6 +76,10 @@ async function desk(t, init, relay) {
   const forward = page.getByRole('region', { name: '莆田话译普通话', exact: true })
   const reverse = page.getByRole('region', { name: '普通话译莆田话', exact: true })
   await Promise.all([forward.waitFor(), reverse.waitFor()])
+  assert.match(await page.locator('#page-title').innerText(), /互译实验/)
+  assert.match(await page.locator('.mast-copy p').innerText(), /核对.*仅供参考/)
+  await forward.getByText('普通话参考译文', { exact: true }).waitFor()
+  await reverse.getByText('莆田话参考译文', { exact: true }).waitFor()
   return { ctx, page, calls, forward, reverse }
 }
 

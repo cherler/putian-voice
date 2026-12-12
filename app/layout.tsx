@@ -2,8 +2,8 @@ import type { Metadata } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "莆声 · 莆田话与普通话互译",
-  description: "莆田话与普通话双向参考翻译，支持录音、文字输入和本机原声播放。",
+  title: "莆声 · 莆田话互译实验",
+  description: "莆田话与普通话双向试译，支持原声回放和本机常用句。方言识别仍需人工核对。",
   icons: {
     icon: "/favicon.svg",
     shortcut: "/favicon.svg",
