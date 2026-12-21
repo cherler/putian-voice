@@ -127,7 +127,8 @@ def load(data=DATA, h3=H3):
         clip_id = f"{src}-{a}"
         origin = origins[src]
         item = {**row, **annotation(row, origin), 'start': start, 'end': end, 'clip': clip_id, 'video': origin['id'],
-                'creator': origin['creator'], 'title': origin['title']}
+                'creator': origin['creator'], 'title': origin['title'], 'mandarin': phrases[key]['mandarin'],
+                'category': phrases[key]['category']}
         phrases[key]['variants'].append(item)
         media[clip_id] = wav_bytes(audio)
         samples.append((item, audio))

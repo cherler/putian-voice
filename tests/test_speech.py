@@ -2,7 +2,9 @@
 from pathlib import Path
 import sys
 from tempfile import TemporaryDirectory
+from types import SimpleNamespace
 import unittest
+import json
 
 import numpy as np
 
@@ -10,9 +12,34 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]/'speech'))
 from collection import Collection
 from corpus import copies, coverage, private_summary
 from library import annotation, wav_bytes
+from meal_check import agrees
+from soundpack import bundle
 
 
 class EvidenceTests(unittest.TestCase):
+    def test_specific_meal_needs_both_views_and_distinct_action_evidence(self):
+        def view(scores):
+            names = ('eat-am', 'eat-noon', 'eat-pm')
+            rows = [({'key': key}, score) for key, score in zip(names, scores)]
+            return SimpleNamespace(rows=rows, center=None), np.ones(48)
+
+        def check(key, second):
+            return agrees(key, [view([.65, .58, .45]), view(second)],
+                          lambda query, ref: ref, lambda query, center: query)
+
+        self.assertTrue(check('dinner', [.58, .55, .40]))
+        self.assertFalse(check('dinner', [.58, .40, .55]))
+        self.assertFalse(check('dinner', [.58, .42, .40]))
+        self.assertFalse(check('dinner', [.58, .49]))
+        self.assertFalse(check('eat-pm', [.58, .55, .40]))
+
+    def test_bundle_whitelists_only_dictionary_clips(self):
+        entry = dict(clip='public', video='123', start=1.5, usage='listen')
+        pack = json.loads(bundle([dict(key='meal', variants=[entry])],
+                                 {'public': b'abc', 'personal': b'private'}))
+        self.assertEqual(pack['samples'], {'meal:123:24000': 'YWJj'})
+        self.assertEqual(pack['listenOnly'], ['meal:123:24000'])
+
     def test_age_and_missing_transcription_need_evidence(self):
         row = dict(source='a', voice='b', dialect='', spelling='')
         origin = dict(creator='lesson', voices={'b': {'ageBand': '60+'}})

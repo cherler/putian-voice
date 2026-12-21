@@ -180,7 +180,7 @@ export default function Studio({ directBailian }: { directBailian?: typeof trans
         <nav aria-label="主导航">
           <a href="#desk" aria-current="page">翻译台</a>
           {pages && <a className="book-link" href={location.pathname.endsWith('/studio') ? '/#book' : './book.html'}
-            target="_blank" rel="noreferrer">短句本</a>}
+            target="_blank" rel="noreferrer">短句互译</a>}
           <a href="#phrases">常用句</a>
         </nav>
         <button className="quiet settings" disabled={!accounts.ready} onClick={() => setSettings('xfyun')}>

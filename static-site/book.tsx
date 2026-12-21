@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
-import { AudioLines, ArrowLeft, ArrowUpRight, ChevronRight, Mic, Search, Square, Upload, X } from 'lucide-react'
+import { AudioLines, ArrowLeft, ChevronRight, Headphones, Mic, Pause, Search, Square, Upload, Volume2, X } from 'lucide-react'
+import { readSoundpack, soundKey, Soundpack } from '../lib/soundpack'
+import { WebInterpreter } from './web-interpreter'
 import { openMic, readClip, type Mic as Recorder, type Clip } from '../lib/voice-audio'
 import { recordings, type Entry } from '../lib/book-recordings'
 import catalog from './catalog.json'
@@ -150,33 +152,94 @@ function Collect({ row }: { row: Phrase }) {
   </details>
 }
 
-function Reading({ row }: { row: Phrase }) {
+function Listening({ change, size }: { change: (v: Soundpack) => void; size: number }) {
+  const picker = useRef<HTMLInputElement>(null)
+  const [error, setError] = useState(false)
+  const [busy, setBusy] = useState(false)
+  async function load(file: File) {
+    setBusy(true)
+    setError(false)
+    try { change(await readSoundpack(file, catalog)) }
+    catch { setError(true) }
+    finally { setBusy(false) }
+  }
+  return <div className="listening">
+    <input type="file" hidden aria-label="选择本机原声包" ref={picker} accept=".pusheng" onChange={e => {
+      const file = e.target.files?.[0]
+      e.target.value = ''
+      if (file) void load(file)
+    }}/>
+    <button disabled={busy} onClick={() => picker.current?.click()}>
+      <Headphones size={17}/>{busy ? '读取中…' : size ? '更换原声包' : '打开本机原声包'}
+    </button>
+    {size ? <><span>已载入 {size} 段</span><button disabled={busy} onClick={() => {
+      change(new Soundpack())
+      setError(false)
+    }}>卸载</button></> : <span>打开双语包即可语音互译 · 文件不上传</span>}
+    {error && <p role="alert">未能打开，请选与短句本匹配的 .pusheng 文件。</p>}
+  </div>
+}
+
+function Reading({ row, pack }: { row: Phrase; pack: Soundpack }) {
+  const ref = useRef<HTMLAudioElement>(null)
+  const [active, setActive] = useState('')
+  const [failed, setFailed] = useState(false)
+  useEffect(() => {
+    const el = ref.current!
+    return () => { el.pause(); URL.revokeObjectURL(el.src) }
+  }, [])
+  function listen(key: string) {
+    const el = ref.current!
+    const wav = pack.get(key)
+    if (!wav) return
+    setFailed(false)
+    if (key === active && !el.paused) { el.pause(); return }
+    URL.revokeObjectURL(el.src)
+    const url = URL.createObjectURL(wav)
+    el.src = url
+    setActive(key)
+    void el.play().catch(() => {
+      if (el.src === url) { setFailed(true); setActive('') }
+    })
+  }
   return <article className="reading" aria-label="方言读法">
+    <audio ref={ref} onPause={e => { if (e.currentTarget.paused) setActive('') }} onPlay={e => {
+      for (const other of document.querySelectorAll('audio')) if (other !== e.currentTarget) other.pause()
+    }}/>
     <div className="reading-title"><small>{row.category}{isPair(row) && '  /  两地对读'}</small>
       <h2>{row.mandarin}</h2>
     </div>
     <div className="sources">
-      {row.variants.map((v,i) => <div key={v.video + v.start} className="source">
+      {row.variants.map((v,i) => {
+        const key = soundKey(row.key, v)
+        const playing = active === key
+        return <div key={key} className="source">
         <div>
           {v.dialect && <b lang="cpx">{v.dialect}</b>}
           {v.accent && <span>{v.accent}</span>}
           {!v.dialect && !v.accent && <b>示范 {i+1}</b>}
           {v.spelling && <p>{v.spelling}</p>}
           <small>{v.creator}</small>
+          {pack.has(key) && <button className="play-lesson" onClick={() => listen(key)}
+            aria-label={'听' + row.mandarin + '的第' + (i+1) + '段原声'} aria-pressed={playing}>
+            {playing ? <Pause size={16}/> : <Volume2 size={16}/>}{playing ? '暂停' : '听原声'}
+          </button>}
         </div>
-        <a href={'https://www.douyin.com/video/' + v.video} target="_blank" rel="noreferrer"
-          aria-label={'查看' + v.creator + '原片，第 ' + v.start + ' 秒'}>
-          <span>看原片 <ArrowUpRight size={14}/></span>
-          <time>{Math.floor(v.start/60)}′{(v.start%60).toFixed(1).padStart(4,'0')}″</time>
-        </a>
-      </div>)}
+      </div>})}
     </div>
-    <div className="reading-note">读音和写法沿用教学片标注。打开原片后，按标注时间收听。</div>
+    {failed && <p role="alert">浏览器无法播放，请检查声音权限或重新打开原声包。</p>}
+    <div className="reading-note">同一句可以有多种说法。口音与写法沿用原作者标注。</div>
     <Collect key={row.key} row={row}/>
   </article>
 }
 
 function Book() {
+  const [pack, setPack] = useState(() => new Soundpack())
+  const [version, setVersion] = useState(0)
+  function setSounds(sounds: Soundpack) {
+    setPack(sounds)
+    setVersion(n => n+1)
+  }
   const [q, setQ] = useState('')
   const [group, setGroup] = useState(all)
   const [selection, setSelection] = useState(location.hash.slice(1))
@@ -199,9 +262,11 @@ function Book() {
     </header>
     <div className="masthead">
       <div className="coast" aria-hidden="true"/>
-      <div className="mast-copy"><h1>莆田话短句本</h1>
+      <div className="mast-copy"><h1>莆田话语音互译</h1>
         <p>{catalog.length} 个词句 · {catalog.filter(isPair).length} 组莆田腔与仙游腔对读</p></div>
     </div>
+    <Listening change={setSounds} size={pack.size}/>
+    {pack.mandarin.size > 0 && <WebInterpreter key={version} pack={pack} catalog={catalog}/>}
     <div className="book-grid">
       <section aria-label="查找词句">
         <div className="word-search">
@@ -221,7 +286,7 @@ function Book() {
               {r.mandarin}<small>{r.variants.length} 段</small><ChevronRight size={15}/></button>)}</div>
         </> : <p role="status">这组里没找到。<button onClick={() => {setQ('');setGroup(all)}}>查看全部</button></p>}
       </section>
-      {current && <Reading row={current}/>}
+      {current && <Reading key={current.key + version} row={current} pack={pack}/>}
     </div>
   </main>
 }

@@ -1,11 +1,43 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { execFileSync } from 'node:child_process'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { preferred } from '../lib/interpret.ts'
 import { chromium } from 'playwright'
 import { encodeWav } from '../lib/voice-audio.ts'
 
 const base = process.env.PUSHENG_SPEECH_URL
 const local = { skip: base ? false : 'Requires the local H3 pilot' }
+test('one microphone tap in either direction ends on a pause and speaks the other language', local, async t => {
+  assert.equal(new URL(base).hostname, '127.0.0.1')
+  const folder = mkdtempSync(join(tmpdir(), 'pusheng-voice-'))
+  t.after(() => rmSync(folder, { recursive:true, force:true }))
+  const { phrases } = await (await fetch(base + '/local/phrases')).json()
+  const row = phrases.find(p => p.key === 'dinner')
+  const path = join(folder, 'input.wav')
+  for (const [side, url] of [['莆田话', '/local/audio/' + row.variants[0].clip], ['普通话', '/local/mandarin/dinner']]) {
+    const input = Buffer.from(await (await fetch(base + url)).arrayBuffer())
+    execFileSync('ffmpeg', ['-nostdin','-v','error','-i','pipe:0','-af','adelay=400:all=1,apad=pad_dur=10',
+      '-ac','1','-ar','48000','-y',path], { input })
+    const browser = await chromium.launch({ args: ['--use-fake-device-for-media-stream',
+      '--use-fake-ui-for-media-stream','--use-file-for-fake-audio-capture=' + path + '%noloop'] })
+    try {
+      const page = await browser.newPage()
+      page.setDefaultTimeout(6800)
+      await page.goto(base)
+      await page.getByText('原声已就绪',{exact:true}).waitFor()
+      await page.getByRole('button',{name:'说' + side,exact:true}).click()
+      await page.waitForFunction(forward => {
+        const a = document.querySelector('main > audio')
+        return a.currentTime > .03 && (forward ? a.src.endsWith('/local/mandarin/dinner')
+          : a.src.startsWith('blob:') && document.querySelector('textarea').value.includes('晚饭'))
+      },side === '莆田话')
+    } finally { await browser.close() }
+  }
+})
+
 test('real clips, local matching, explicit teaching, replay and mobile layout', local, async t => {
   assert.equal(new URL(base).hostname, '127.0.0.1')
   const browser = await chromium.launch({ args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'] })
@@ -24,6 +56,7 @@ test('real clips, local matching, explicit teaching, replay and mobile layout', 
   const r = page.getByRole('region', { name: '普通话译莆田话' })
   const input = page.getByLabel('普通话短句')
   await input.fill('你吃晚饭了没？')
+  await r.locator('.other-takes summary').click()
   await r.getByText('汝食暝未？', { exact: true }).waitFor()
   assert.equal(await r.locator('.take').count(), 2)
   await r.locator('.take-play').last().click()
@@ -31,11 +64,13 @@ test('real clips, local matching, explicit teaching, replay and mobile layout', 
   const { phrases } = await (await page.request.get(base + '/local/phrases')).json()
   for (const phrase of phrases) {
     await input.fill(phrase.mandarin)
-    const first = phrase.variants[0]
-    assert.equal(await r.locator('.take b').first().innerText(), first.dialect || first.accent || first.label)
+    const first = preferred(phrase.variants)
+    assert.equal(await r.locator('.take b').first().innerText(), first.dialect || '莆田话原声')
   }
+  await page.locator('.book-toggle button').click()
   await page.getByRole('button', { name: '两地对读' }).click()
   await page.getByRole('button', { name: /^太阳/ }).click()
+  await r.locator('.other-takes summary').click()
   await r.getByText('莆田腔', { exact: true }).first().waitFor()
   await r.getByText('仙游腔', { exact: true }).first().waitFor()
   assert.equal(await r.locator('.take').count(), phrases.find(p => p.key === 'sun').variants.length)
@@ -52,7 +87,7 @@ test('real clips, local matching, explicit teaching, replay and mobile layout', 
   await f.getByText('吃晚饭了吗？', { exact: true }).waitFor()
   assert.equal(await input.inputValue(), '晚饭吃了没？')
   await input.fill('今天我还没吃晚饭')
-  await r.getByText(/短句本还没有/).waitFor()
+  await r.getByText(/还没有对应/).waitFor()
   assert.equal(await r.locator('.take').count(), 0)
   const mandarin = execFileSync('work/speech/venv/bin/python', ['-c', [
     'import sys',
@@ -89,6 +124,7 @@ test('real clips, local matching, explicit teaching, replay and mobile layout', 
   await f.getByText(/太安静/).waitFor()
   await f.locator('input[type=file]').setInputFiles({ ...file, buffer: Buffer.concat([silent, silent]).subarray(0, 50) })
   await f.getByRole('alert').waitFor()
+  await page.locator('.book-toggle button').click()
   await page.getByRole('button', { name: '关心', exact: true }).click()
   await page.locator('.saying').first().click()
   await r.locator('.take').first().waitFor()
@@ -103,7 +139,10 @@ test('real clips, local matching, explicit teaching, replay and mobile layout', 
 test('local API does not serve the archive, model files, other sites or unchecked input', local, async () => {
   const get = (path, headers) => fetch(base + path, { headers })
   assert.equal((await get('/local/phrases', { Origin: 'https://example.org' })).status, 403)
-  for (const path of ['/local/audio/missing', '/work/speech/sources.json', '/config.json', '/assets/sources.json',
+  for (const path of ['/local/teaching.pusheng','/local/mandarin/dinner']) {
+    assert.equal((await get(path, { Origin: 'https://example.org' })).status, 403)
+  }
+  for (const path of ['/local/mandarin/unknown','/local/audio/missing', '/work/speech/sources.json', '/config.json', '/assets/sources.json',
     '/assets/%2e%2e%2fsources.json', '/local/audio/%2e%2e%2fsources.json'])
     assert.equal((await get(path)).status, 404)
   const post = headers => fetch(base + '/local/putian', { method: 'POST', headers, body: new Uint8Array(32044) })
@@ -175,4 +214,71 @@ test('same-phrase collection on a separate temporary loopback server survives re
   await section.getByRole('button', { name: '确认删除' }).click()
   await section.locator('.own-take').waitFor({ state: 'detached' })
   assert.equal((await page.request.get(origin + link)).status(), 404)
+})
+
+test('a loaded local page can play the fourth 爸爸 take with the server disconnected', local, async t => {
+  const browser = await chromium.launch()
+  t.after(() => browser.close())
+  const page = await browser.newPage()
+  page.setDefaultTimeout(5000)
+  await page.goto(base)
+  await page.getByText('原声已就绪', {exact:true}).waitFor()
+  await page.context().setOffline(true)
+  await page.getByLabel('普通话短句').fill('爸爸')
+  await page.locator('.other-takes summary').click()
+  await page.getByRole('button', {name:/听爸爸的第4段原声/}).click()
+  await page.waitForFunction(() => document.querySelector('main > audio').currentTime > .02)
+  assert.equal(await page.locator('main > audio').evaluate(el => el.duration), 1.25)
+})
+
+test('both directions automatically speak the translation without a lookup or play click', local, async t => {
+  const browser = await chromium.launch()
+  t.after(() => browser.close())
+  const page = await browser.newPage()
+  page.setDefaultTimeout(7000)
+  await page.addInitScript(() => {
+    const makeUrl = URL.createObjectURL.bind(URL)
+    const sounds = new Map()
+    URL.createObjectURL = blob => {
+      const url = makeUrl(blob)
+      sounds.set(url, blob)
+      return url
+    }
+    window.playedBytes = async url => Array.from(new Uint8Array(await sounds.get(url).arrayBuffer()))
+  })
+  await page.goto(base)
+  await page.getByText('原声已就绪', {exact:true}).waitFor()
+  const player = page.locator('main > audio')
+  const playCount = () => player.evaluate(a => a.played.length ? a.played.end(0) : 0)
+  const { phrases } = await (await page.request.get(base + '/local/phrases')).json()
+  const dinner = phrases.find(x => x.key === 'dinner')
+  const dialect = await (await page.request.get(base + '/local/audio/' + dinner.variants[0].clip)).body()
+  const file = { name:'sample.wav', mimeType:'audio/wav',buffer:dialect }
+  const forward = page.getByRole('region', {name:'莆田话译普通话'})
+  const reverse = page.getByRole('region', {name:'普通话译莆田话'})
+  await forward.locator('input[type=file]').setInputFiles(file)
+  await forward.getByText('吃晚饭了吗？', {exact:true}).waitFor()
+  await page.waitForFunction(() => {
+    const a = document.querySelector('main > audio')
+    return a.src.endsWith('/local/mandarin/dinner') && a.currentTime > .03
+  })
+  assert.ok(await playCount() > 0)
+  const standard = await (await page.request.get(base + '/local/mandarin/dinner')).body()
+  assert.notDeepEqual(standard, dialect)
+  await reverse.locator('input[type=file]').setInputFiles({...file,buffer:standard})
+  await page.waitForFunction(() => {
+    const a = document.querySelector('main > audio')
+    return a.src.startsWith('blob:') && a.currentTime > .03
+  })
+  const played = await player.evaluate(a => window.playedBytes(a.src))
+  assert.deepEqual(Buffer.from(played),dialect)
+  assert.equal(await page.locator('a[href*="douyin.com"]').count(),0)
+  await page.route('**/local/putian', route => route.fulfill({json:{state:'hint',clips:[dinner.variants[0].clip]}}))
+  await forward.locator('input[type=file]').setInputFiles(file)
+  await forward.getByText(/没听准/).waitFor()
+  assert.equal(await player.evaluate(a => a.paused),true)
+  await page.route('**/local/mandarin', route => route.fulfill({json:{text:'今天我还没吃晚饭'}}))
+  await reverse.locator('input[type=file]').setInputFiles({...file,buffer:standard})
+  await reverse.getByText(/还没有/).waitFor()
+  assert.equal(await player.evaluate(a => a.paused),true)
 })

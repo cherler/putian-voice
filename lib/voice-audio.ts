@@ -82,6 +82,7 @@ export type Mic = { stop: () => void; cancel: () => void; level: () => number }
 export async function openMic(
   onAudio: (blob: Blob) => void,
   onError: (msg: string) => void,
+  mode: 'voice' | 'dialect' = 'voice',
 ): Promise<Mic> {
   if (
     !navigator.mediaDevices?.getUserMedia ||
@@ -90,8 +91,12 @@ export async function openMic(
     throw Error(
       '这个浏览器无法录音。可以上传音频，或在 Safari、Chrome 中打开此页。',
     )
+  // Call processing attenuates the quiet syllables used by the local matcher.
+  // The phrase pages pause playback before starting a dialect recording.
   const stream = await navigator.mediaDevices.getUserMedia({
-    audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true },
+    audio: mode === 'dialect'
+      ? { channelCount: 1, echoCancellation: false, noiseSuppression: false, autoGainControl: false }
+      : { channelCount: 1, echoCancellation: true, noiseSuppression: true },
   })
   let meter: AudioContext | undefined,
     limit: ReturnType<typeof setTimeout> | undefined,
@@ -105,7 +110,9 @@ export async function openMic(
     const mime = ['audio/webm;codecs=opus', 'audio/mp4', 'audio/webm'].find(
       (type) => MediaRecorder.isTypeSupported(type),
     )
-    const rec = new MediaRecorder(stream, mime ? { mimeType: mime } : undefined)
+    const options: MediaRecorderOptions = mime ? { mimeType: mime } : {}
+    if (mode === 'dialect') options.audioBitsPerSecond = 128000
+    const rec = new MediaRecorder(stream, options)
     meter = new AudioContext()
     const analyser = meter.createAnalyser()
     analyser.fftSize = 512

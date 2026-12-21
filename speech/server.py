@@ -4,6 +4,7 @@ import json
 import mimetypes
 import os
 import re
+import subprocess
 import threading
 import wave
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -12,6 +13,8 @@ from urllib.parse import parse_qsl, urlsplit
 from collection import Collection
 from engine import Encoder, Index, Mandarin, segment
 from library import DATA, RATE, load, read_wav
+from soundpack import bundle
+from mandarin_voice import pronounce
 from weights import check
 
 
@@ -98,6 +101,17 @@ class Handler(BaseHTTPRequestHandler):
         app = self.server.app
         if path == '/local/phrases':
             return self.send({'phrases': app.phrases})
+        if path == '/local/teaching.pusheng':
+            return self.send(self.server.soundpack, 'application/octet-stream')
+        if path.startswith('/local/mandarin/'):
+            meaning = self.server.meanings.get(path.removeprefix('/local/mandarin/'))
+            if not meaning:
+                return self.send({}, status=404)
+            try:
+                sound = pronounce(meaning)
+            except (OSError, subprocess.SubprocessError, wave.Error, EOFError, ValueError):
+                return self.send({'error': '本机普通话声音不可用'}, status=503)
+            return self.send(sound, 'audio/wav')
         if path == '/local/collection':
             return self.send(app.collection.listing())
         if path.startswith('/local/collection/'):
@@ -157,6 +171,8 @@ class Handler(BaseHTTPRequestHandler):
 def serve(port, app, site):
     server = ThreadingHTTPServer(('127.0.0.1', port), Handler)
     server.app = app
+    server.soundpack = bundle(app.phrases, app.media)
+    server.meanings = {row['key']: row['mandarin'] for row in app.phrases}
     server.site = site.resolve()
     server.assets = {'/': site/'local.html', '/studio': site/'index.html'}
     return server

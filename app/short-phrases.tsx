@@ -4,6 +4,8 @@ import { useEffect, useRef, useState, useCallback } from 'react'
 import { ArrowRight, AudioLines, ChevronDown, Headphones, LockKeyhole, Mic, Pause, Play, Square, Upload, Volume2, X } from 'lucide-react'
 import { openMic, readClip, type Clip, type Mic as Recorder } from '../lib/voice-audio'
 import { findPhrase, type Take, type Phrase } from '../lib/phrase-lookup'
+import { readSoundpack, soundKey } from '../lib/soundpack'
+import { endOfPhrase, preferred, translation } from '../lib/interpret'
 import { Wave } from './wave'
 import { readSamples } from '../lib/phrase-store'
 import { fingerprint, nearest, type Sample } from '../lib/voice-match'
@@ -24,17 +26,6 @@ function paired(row: Phrase) {
   return ['莆田腔', '仙游腔'].every(a => row.variants.some(t => t.accent === a))
 }
 
-function takeTitle(t: Take) {
-  return t.dialect || t.accent || t.label || '原声'
-}
-
-function Origin({ take }: { take: Take }) {
-  return <a className="origin" href={'https://www.douyin.com/video/' + take.video}
-    target="_blank" rel="noreferrer" title={take.title}>
-    {take.creator} · {take.start.toFixed(1)} 秒
-  </a>
-}
-
 export function ShortPhrases() {
   const [rows, setRows] = useState<Phrase[]>([])
   const [failed, setFailed] = useState(false)
@@ -45,6 +36,7 @@ export function ShortPhrases() {
   const [answer, setAnswer] = useState<Answer>()
   const [samples, setSamples] = useState<Sample[]>([])
   const [personal, setPersonal] = useState('')
+  const spoken = useRef<SpeechSynthesisUtterance | null>(null)
   const ownAudio = useRef<HTMLAudioElement>(null)
   const refresh = useCallback(() => {
     void readSamples().then(setSamples).catch(() => setSamples([]))
@@ -61,11 +53,15 @@ export function ShortPhrases() {
     ownAudio.current.src = url
     return () => URL.revokeObjectURL(url)
   }, [recording])
+  const [showBook, setShowBook] = useState(false)
   const [category, setCategory] = useState('吃饭')
   const [problem, setProblem] = useState<Partial<Record<Side, string>>>({})
   const [originals, setOriginals] = useState<Partial<Record<Side, Clip & { url: string }>>>({})
   const [playing, setPlaying] = useState('')
   const [playerError, setPlayerError] = useState('')
+  const [listening, setListening] = useState('正在准备原声')
+  const sounds = useRef(new Map<string, string>())
+  const personalUrl = useRef('')
   const recorder = useRef<Recorder | null>(null)
   const player = useRef<HTMLAudioElement>(null)
   const generation = useRef(0)
@@ -79,6 +75,14 @@ export function ShortPhrases() {
   const stop = useCallback(() => {
     playId.current++
     player.current?.pause()
+    if (personalUrl.current) {
+      URL.revokeObjectURL(personalUrl.current)
+      personalUrl.current = ''
+    }
+    if (spoken.current) {
+      spoken.current = null
+      window.speechSynthesis?.cancel()
+    }
     ownAudio.current?.pause()
     setPlaying('')
     setPlayerError('')
@@ -86,12 +90,25 @@ export function ShortPhrases() {
 
   useEffect(() => {
     const run = new AbortController()
+    const soundUrls = sounds.current
     fetch('/local/phrases', { signal: run.signal }).then(async r => {
       if (!r.ok) throw Error()
       const data: { phrases: Phrase[] } = await r.json()
       if (!data.phrases.length) throw Error()
       setRows(data.phrases)
       setCategory(data.phrases[0].category)
+      try {
+        const res = await fetch('/local/teaching.pusheng', { signal: run.signal })
+        if (!res.ok) throw Error()
+        const pack = await readSoundpack(await res.blob(), data.phrases)
+        if (run.signal.aborted) return
+        const takes = data.phrases.flatMap(row => row.variants)
+        if (pack.size !== takes.length) throw Error()
+        for (const t of takes) soundUrls.set(urlFor(t), URL.createObjectURL(pack.get(soundKey(t.key, t))!))
+        setListening('原声已就绪')
+      } catch {
+        if (!run.signal.aborted) setListening('原声按需加载')
+      }
     }).catch(() => { if (!run.signal.aborted) setFailed(true) })
     const leave = () => {
       generation.current++
@@ -107,6 +124,8 @@ export function ShortPhrases() {
     return () => {
       window.removeEventListener('pagehide', leave)
       run.abort()
+      soundUrls.forEach(url => URL.revokeObjectURL(url))
+      soundUrls.clear()
       leave()
       for (const url of Object.values(urls)) if (url) URL.revokeObjectURL(url)
     }
@@ -115,29 +134,72 @@ export function ShortPhrases() {
   useEffect(() => {
     if (pending?.phase !== 'record') return
     const start = performance.now()
+    const complete = endOfPhrase()
     const timer = setInterval(() => {
       const elapsed = (performance.now() - start) / 1000
       setSeconds(elapsed)
       const level = recorder.current?.level() ?? 0
       setLevels(prev => [...prev.slice(-99), level])
-      if (elapsed >= 8.65) recorder.current?.stop()
+      if (complete(elapsed, level)) recorder.current?.stop()
     }, 55)
     return () => clearInterval(timer)
   }, [pending])
 
-  function play(url: string) {
+  function play(url: string, auto = false, fallback = '') {
     if (!player.current || busy.current) return
     stop()
-    if (url === playing) return
+    if (!auto && url === playing) return
     const id = playId.current
-    player.current.src = url
+    const src = sounds.current.get(url) ?? url
+    player.current.src = src
     setPlaying(url)
-    void player.current.play().catch(() => {
+    void player.current.play().catch((error: Error) => {
       if (playId.current === id) {
         setPlaying('')
-        setPlayerError('没能播放这段原声，请重试。')
+        if (fallback && error.name !== 'NotAllowedError') {
+          sayPersonal(fallback)
+          return
+        }
+        setPlayerError(error.name === 'NotAllowedError' ? '浏览器阻止了播放。请允许此页面播放声音。'
+          : src.startsWith('/local/') ? '未能读取本机录音。请确认「打开莆声.command」仍在运行，重新启动后再点播放。'
+            : '浏览器无法播放这段录音，请重新载入或换一个音频文件。')
       }
     })
+  }
+
+  function sayPersonal(text: string) {
+    stop()
+    const synth = window.speechSynthesis
+    const voice = synth?.getVoices().find(v => v.localService && /^(zh[-_]CN|zh[-_]Hans|cmn)/i.test(v.lang))
+    if (!voice) { setPlayerError('找不到本机普通话声音，请检查系统语音设置。'); return }
+    const utterance = new SpeechSynthesisUtterance(text)
+    utterance.lang = 'zh-CN'
+    utterance.voice = voice
+    spoken.current = utterance
+    setPlaying('personal')
+    utterance.onend = utterance.onerror = () => {
+      if (spoken.current === utterance) { setPlaying(''); spoken.current = null }
+    }
+    synth.speak(utterance)
+  }
+
+  function speakMandarin(text: string, row?: Phrase, auto = false) {
+    if (row) play('/local/mandarin/' + row.key, auto, row.mandarin)
+    else if (playing === 'personal' && !auto) stop()
+    else sayPersonal(text)
+  }
+
+  function speakPutian(text: string) {
+    const row = findPhrase(rows, text)
+    const own = recordingFor(text, samples)
+    if (own) {
+      const url = URL.createObjectURL(own)
+      play(url, true)
+      personalUrl.current = url
+      return
+    }
+    const take = row && preferred(row.variants)
+    if (take) play(urlFor(take), true)
   }
 
   function clear(side: Side) {
@@ -178,6 +240,7 @@ export function ShortPhrases() {
         if (match) {
           setPersonal(match)
           finish(id, side)
+          speakMandarin(match, findPhrase(rows, match), true)
           return
         }
       }
@@ -188,10 +251,17 @@ export function ShortPhrases() {
       const data = await res.json() as Answer & { text?: string, error?: string }
       if (!res.ok) throw Error(data.error || '请再试一次。')
       if (id !== generation.current) return
-      if (side === 'putian') setAnswer(data)
-      else if (data.text) setDraft(data.text)
-      else throw Error('没听清普通话，请再说一次或输入文字。')
-      finish(id, side)
+      if (side === 'putian') {
+        setAnswer(data)
+        finish(id, side)
+        const row = translation(rows, data)
+        if (row) speakMandarin(row.mandarin, row, true)
+      } else {
+        if (!data.text) throw Error('没听清普通话，请再说一次或输入文字。')
+        setDraft(data.text)
+        finish(id, side)
+        speakPutian(data.text)
+      }
     } catch (e) {
       finish(id, side, e instanceof TypeError || ctrl.signal.aborted
         ? '本机服务没有响应，请检查莆声是否在运行。' : (e as Error).message)
@@ -210,7 +280,8 @@ export function ShortPhrases() {
     setLevels([])
     setSeconds(0)
     try {
-      const mic = await openMic(blob => void analyze(side, blob, id), msg => finish(id, side, msg))
+      const mic = await openMic(blob => void analyze(side, blob, id), msg => finish(id, side, msg),
+        side === 'putian' ? 'dialect' : 'voice')
       if (id !== generation.current) { mic.cancel(); return }
       recorder.current = mic
       setPending({ side, phase: 'record' })
@@ -224,10 +295,10 @@ export function ShortPhrases() {
   const found = findPhrase(rows, draft)
   const takes = rows.flatMap(r => r.variants)
   function choose(row: Phrase) {
-    if (playing === urlFor(row.variants[0])) { stop(); return }
+    if (playing === urlFor(preferred(row.variants) ?? row.variants[0])) { stop(); return }
     clear('mandarin')
     setDraft(row.mandarin)
-    play(urlFor(row.variants[0]))
+    speakPutian(row.mandarin)
     requestAnimationFrame(() => {
       if (input.current && input.current.getBoundingClientRect().top < 0) input.current.scrollIntoView({ block: 'center' })
     })
@@ -240,54 +311,52 @@ export function ShortPhrases() {
     </button>
   }
   function variants(row: Phrase) {
+    const take = preferred(row.variants)
+    const extra = row.variants.filter(v => v !== take)
+    const render = (v: Take) => {
+      const i = row.variants.indexOf(v)
+      return <div key={v.clip} className="take">
+        <div><b lang="cpx">{v.dialect || '莆田话原声'}</b>
+          <small>{[v.accent, v.spelling, v.note, v.usage === 'listen' && '含配乐'].filter(Boolean).join(' · ')}</small></div>
+        {listen(v, '听' + row.mandarin + '的第' + (i+1) + '段原声' + (v.accent || ''))}
+      </div>
+    }
     return <>
+      {take && render(take)}
+      {extra.length > 0 && <details className="other-takes" key={row.key + '-extra'}>
+        <summary>其他说法 · {extra.length}</summary>{extra.map(render)}
+      </details>}
       <LineCollection key={row.key} row={row} clip={originals.putian} busy={!!pending}
         live={pending?.side === 'putian' && pending.phase === 'record'}
         record={() => pending ? recorder.current?.stop() : void begin('putian')}
         stop={stop} play={play} playing={playing}/>
-      {row.variants.map((take, i) => {
-        const detail = [take.dialect && take.accent, take.spelling, take.ageBand, take.note,
-          take.usage === 'listen' && '含配乐 · 仅供对照'].filter(Boolean).join(' · ')
-        return <div key={take.clip} className="take">
-          <div><b lang={take.dialect ? 'cpx' : 'zh'}>{takeTitle(take)}</b>
-            {detail && <small>{detail}</small>}<Origin take={take} /></div>
-          {listen(take, '听' + row.mandarin + '的第' + (i+1) + '段原声' + (take.accent || ''))}
-        </div>
-      })}
     </>
   }
   function results() {
-    if (personal) return <div className="candidates"><small>我的常用句 · 本机匹配</small>
-      <div className="take"><b>{personal}</b><a className="origin" target="_blank" rel="noreferrer" href="/studio#phrases">管理常用句</a></div>
-    </div>
-    if (!answer) return null
-    if (!answer.clips.length) return <p className="no-match">没听出对应的短句。可以放慢一点重录，或从下方选一句对照。</p>
-    return <div className="candidates">
-      <small>{answer.state === 'match' ? '普通话意思 · 短句匹配' : answer.state === 'hint'
-        ? answer.clips.length > 1 ? '听不准是哪一餐，请对照两段原声' : '听不准，最接近这句 · 请核对原声'
-        : '可能的说法 · 请核对原声'}</small>
-      {answer.clips.map(id => {
-        const take = takes.find(x => x.clip === id)
-        const row = rows.find(r => r.key === take?.key)
-        if (!row || !take) return null
-        return <div className="take" key={id}>
-          <div><b>{row.mandarin}</b><small>{[take.dialect, take.accent, take.spelling].filter(Boolean).join(' · ')}</small><Origin take={take} /></div>
-          {listen(take, '对照原声 ' + row.mandarin)}
-        </div>
-      })}
+    if (!answer && !personal) return null
+    const row = personal ? findPhrase(rows, personal) : translation(rows, answer)
+    const text = personal || row?.mandarin
+    if (!text) return <p className="no-match">{answer?.state === 'unknown'
+      ? '没有匹配到这句话，请换个说法。' : '这句没听准，请再说一遍。'}</p>
+    const active = playing === (row ? '/local/mandarin/' + row.key : 'personal')
+    return <div className="take">
+      <div><b>{text}</b><small>{personal ? '我的常用句' : '普通话'}</small></div>
+      <button className="take-play" disabled={!!pending} onClick={() => speakMandarin(text, row)}
+        aria-label="重播普通话" aria-pressed={active}>{active ? <Pause size={17}/> : <Volume2 size={18}/>}
+        {active ? '暂停' : '重播'}</button>
     </div>
   }
   return <main className="shell short" id="short-desk">
     <header className="topbar">
       <a className="brand" href="#short-desk"><span className="brand-mark"><AudioLines aria-hidden size={24} /></span>莆声</a>
-      <a href="#book">短句本</a>
+      <a href="#book" onClick={() => setShowBook(true)}>短句本</a>
       <a className="prior" href="/studio" target="_blank" rel="noreferrer">云端翻译与常用句</a>
     </header>
     <div className="masthead">
       <div className="coast" aria-hidden="true" />
       <div className="mast-copy">
-        <h1>莆田话短句互译</h1>
-        <p><LockKeyhole size={15} />只在本机处理{rows.length > 0 && '　' + rows.length + ' 个词句 · ' + takes.length + ' 段原声'}</p>
+        <h1>莆田话语音互译</h1>
+        <p><LockKeyhole size={15} />说完自动翻译并朗读 · 仅在本机处理</p>
       </div>
     </div>
     {failed ? <p role="alert" className="error">没有读到本机短句，请检查服务后刷新。</p>
@@ -306,7 +375,10 @@ export function ShortPhrases() {
               <span>{(live ? seconds : clip?.seconds || 0).toFixed(1)} / 9 秒</span></div>
             <Wave live={live} peaks={live ? levels : clip?.peaks ?? []} />
           </div> : <div className="short-input">
-            <textarea ref={input} aria-label="普通话短句" placeholder="输入一句普通话，如「吃晚饭了吗？」"
+            <textarea ref={input} aria-label="普通话短句" placeholder="说普通话，或输入后按回车朗读"
+              onKeyDown={e => {
+                if (e.key === 'Enter' && !e.nativeEvent.isComposing) { e.preventDefault(); speakPutian(draft) }
+              }}
               maxLength={100} value={draft} disabled={!!pending}
               onChange={ev => { clear('mandarin'); setDraft(ev.target.value) }} />
             {draft && <button disabled={!!pending} aria-label="清空普通话" onClick={() => clear(side)}><X size={18}/></button>}
@@ -330,7 +402,7 @@ export function ShortPhrases() {
           <div className="response" aria-live="polite">
             {problem[side] ? <p role="alert" className="error">{problem[side]}</p>
               : forward ? results() : found ? variants(found) : draft.trim() && !recording ?
-              <p className="no-match">短句本还没有这句。可以改写，或在下方选一句。</p> : null}
+              <p className="no-match">还没有对应的莆田话录音，请换个说法。</p> : null}
             {forward && clip && !personal && !current && <RememberLine key={clip.id} clip={clip}
               onSave={text => {
                 if (originalUrls.current.putian === clip.url) setPersonal(text)
@@ -352,20 +424,25 @@ export function ShortPhrases() {
     <audio ref={player} onEnded={() => setPlaying('')} />
     {playerError && <p className="error" role="alert">{playerError}</p>}
     <section className="short-book" id="book" aria-labelledby="book-title">
-      <div className="short-head">
-        <h2 id="book-title">短句本</h2>
+      <div className="book-toggle">
+        <button aria-expanded={showBook} onClick={() => setShowBook(!showBook)}>
+          <span id="book-title">短句本</span> {rows.length} 个词句 · {takes.length} 段 <ChevronDown size={16}/>
+        </button>
+        <span>{listening}</span>
+      </div>
+      {showBook && <><div className="short-head">
         <div role="group" aria-label="短句分类">{categories.map(c =>
           <button key={c} aria-pressed={category === c} onClick={() => setCategory(c)}>{c}</button>)}</div>
       </div>
       <div className="sayings">{rows.filter(row => category === compare ? paired(row) : row.category === category).map(row =>
         <button key={row.key} className="saying" disabled={!!pending} onClick={() => choose(row)}>
-          <span>{playing === urlFor(row.variants[0]) ? <AudioLines size={18}/> : <Play size={14}/>}</span>
+          <span>{playing === urlFor(preferred(row.variants) ?? row.variants[0]) ? <AudioLines size={18}/> : <Play size={14}/>}</span>
           <strong>{row.mandarin}</strong>
           <small>{paired(row) ? '莆田 / 仙游' : row.variants[0].dialect} {row.variants.length > 1 && '· ' + row.variants.length + ' 段'}</small>
         </button>)}</div>
       <details><summary>关于这些原声 <ChevronDown size={14}/></summary>
-        <p>原声来自多位作者的方言教学，仅供本机核对。口音与标音沿用各片标注。点作者名查看原片。配乐片段只供对照，补录保存在本机，核对前不参与识别。</p>
-      </details>
+        <p>原声来自多位作者的方言教学，仅供本机核对。口音与标音沿用各片标注。配乐片段只供对照，补录保存在本机，核对前不参与识别。</p>
+      </details></>}
     </section>
     </>}
   </main>

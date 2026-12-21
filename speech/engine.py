@@ -3,6 +3,7 @@ import numpy as np
 import torch
 from transformers import HubertModel
 from library import DATA, RATE
+import meal_check
 
 
 def segment(samples):
@@ -141,7 +142,43 @@ class Index:
         ranked = self.primary.rank(first)
         result = decide(ranked)
         if result['state'] == 'unknown':
-            return review(ranked, self.last.rank(second))
+            other = self.last.rank(second)
+            hint = review(ranked, other)
+            # A generic meal greeting sometimes carries an audible time of day.
+            # Check against the three actions as well as the three questions.
+            if len(hint['clips']) == 2:
+                target = next(m for _, m in ranked if m['clip'] == hint['clips'][1])
+                if meal_check.agrees(target['key'], [(self.primary, first), (self.last, second)], distance, units):
+                    return {'state': 'match', 'clips': [target['clip']], 'evidence': 'question-and-meal'}
+            return hint
+        d, winner = ranked[0]
+        if d <= .075:
+            return result
+        # Closely related short nouns can share a reading or only differ by
+        # one consonant. Abstain if a second meaning also looks like a match.
+        word = winner.get('category') in ('称呼', '人称', '交通', '日常')
+        if word:
+            uncertain = {'state': 'compare', 'clips': result['clips']}
+            if len(ranked) < 2 or ranked[1][0] < .40:
+                return uncertain
+            other = self.last.rank(second)
+            if len(other) < 2 or other[0][1]['key'] != winner['key']:
+                return uncertain
+            # Near repetitions still need a clear runner-up in both views.
+            if d < .24 and other[0][0] < .24 and other[1][0] >= .40:
+                return {'state': 'match', 'clips': [winner['clip']]}
+            if ranked[1][0] < .44:
+                return uncertain
+            # For objects, allow two agreeing, well separated acoustic views
+            # even when boundary checks on a single short word would fail.
+            gap = ranked[1][0] - d
+            if (winner['category'] in ('交通', '日常') and len(ranked) >= 6
+                    and d <= .43 and gap >= .045 and ranked[5][0] >= .54
+                    and np.median([s for s, _ in ranked]) - d >= .30
+                    and other[0][0] <= .45 and other[1][0] - other[0][0] >= .035):
+                return {'state': 'match', 'clips': [winner['clip']]}
+            if gap < .15:
+                return uncertain
         if result['state'] == 'match':
             # Very short utterances may share nearly all of their syllables
             # across unrelated words. Require a closer neighbour for one answer.
@@ -154,5 +191,15 @@ class Index:
             for axis in (0, 1):
                 closest = costs.min(axis)
                 if max(closest[:7].mean(), closest[-7:].mean()) > .55:
+                    # segment() leaves up to 80 ms of microphone pre-roll.
+                    # Only discount the outside 80 ms of a longer query when
+                    # both views strongly agree. Never skip a reference edge.
+                    if (axis == 1 and len(first) >= 50 and len(ref) < len(first) <= 1.25*len(ref)
+                            and d <= .30 and len(ranked) >= 2 and ranked[1][0]-d >= .15
+                            and max(closest[4:11].mean(), closest[-11:-4].mean()) <= .55):
+                        other = self.last.rank(second)
+                        if (len(other) >= 2 and other[0][1]['key'] == winner['key']
+                                and other[0][0] <= .30 and other[1][0]-other[0][0] >= .15):
+                            continue
                     return {'state': 'compare', 'clips': result['clips']}
         return result

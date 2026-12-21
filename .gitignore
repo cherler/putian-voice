@@ -49,3 +49,5 @@ yarn-error.log*
 
 # Local speech tools
 __pycache__/
+*.pusheng
+*.pusheng.tmp

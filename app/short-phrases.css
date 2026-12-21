@@ -166,3 +166,9 @@
 .short .own-take button:first-child { margin-right: auto }
 .short .own-take button:last-child { color: var(--orange) }
 .short .take > div { min-width: 0; overflow-wrap: anywhere }
+.short .book-toggle { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; padding-bottom: 12px; color: var(--muted); font-size: .85rem }
+.short .book-toggle button { display: inline-flex; gap: 9px; align-items: center; min-height: 44px }
+.short #book-title { font: 700 1.22rem var(--serif); color: var(--pine) }
+.short .book-toggle [aria-expanded=true] svg { transform: rotate(180deg) }
+.short .other-takes { margin-top: 14px; color: var(--pine) }
+.short .other-takes summary { cursor: pointer; font-size: .9rem; padding: 5px 0 }

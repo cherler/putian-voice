@@ -2,6 +2,11 @@
 .lexicon .back { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; text-decoration: none; font-size: .92rem }
 .lexicon .mast-copy h1 { font-size: clamp(1.9rem,4vw,2.9rem) }
 .lexicon .mast-copy p { font-size: .92rem }
+.listening { display: flex; align-items: center; gap: 6px 12px; flex-wrap: wrap; margin-top: 14px; font-size: .85rem; color: var(--muted) }
+.listening button, .source .play-lesson { display: inline-flex; align-items: center; gap: 5px; background: var(--pale); color: var(--pine); font-weight: 600; padding: 7px 12px; border-radius: 20px; min-height: 36px }
+.source .play-lesson { margin-top: 8px; font-size: .9rem; white-space: nowrap }
+.listening button:hover, .source .play-lesson[aria-pressed=true] { background: var(--pine); color: white }
+.lexicon [role=alert] { color: var(--orange) }
 .book-grid { margin-top: 24px; display: grid; grid-template-columns: 36% minmax(0,1fr); gap: clamp(20px,3vw,46px); align-items: start }
 .word-search { display: flex; align-items: center; gap: 8px; border: 1px solid #adc7b8; border-radius: 10px; padding: 9px 13px; color: var(--pine); background: white }
 .word-search:focus-within { box-shadow: 0 0 0 2px #c4d9c8 }
@@ -24,11 +29,7 @@
 .source b { font: 700 1.4rem/1.6 var(--serif); margin-right: 10px }
 .source div span { background: var(--pale); color: var(--pine); padding: 3px 7px; border-radius: 4px; font-size: .88rem }
 .source p { color: #275e52; font: 1rem/1.6 var(--mono) }
-.source small, .source time, .reading-note, .personal p { display: block; margin-top: 6px; font-size: .85rem; color: var(--muted) }
-.source a { text-decoration: none; text-align: right; white-space: nowrap; font-weight: 600; font-size: .94rem; padding: 7px 0 7px 9px }
-.source a span { display: flex; align-items: center; gap: 4px }
-.source a:hover { text-decoration: underline }
-.source time { font: .82rem var(--mono); letter-spacing: .03em; margin-top: 5px }
+.source small, .reading-note, .personal p { display: block; margin-top: 6px; font-size: .85rem; color: var(--muted) }
 .reading-note { margin: 12px 0 22px }
 .personal { border-radius: 9px; background: #eef5ef; padding: 12px 15px; font-size: .9rem }
 .personal summary { font-weight: 650; color: var(--pine); cursor: pointer }
@@ -50,3 +51,11 @@
   .lexicon .mast-copy p { font-size: .79rem }
   .lexicon .coast { inset: 0 0 0 40%; opacity: .64 }
 }
+.web-voice { margin-top: 13px; background: white; border: 1px solid var(--line); border-radius: 14px; padding: 16px }
+.speech-pair, .speech-pair > div, .voice-answer { display: flex; align-items: center; gap: 12px; flex-wrap: wrap }
+.speech-pair > div { gap: 5px }
+.speech-pair .record-btn { background: var(--pine); border: 0; color: white; min-height: 42px }
+.voice-import { color: var(--pine); border: 1px solid var(--line); border-radius: 8px; height: 42px; width: 42px }
+.web-voice p { margin: 12px 0 0; color: var(--muted); font-size: .89rem }
+.web-voice .voice-answer { color: var(--pine); font: 700 1.3rem/1.4 var(--serif) }
+.voice-answer button { gap: 4px; font: 600 .94rem var(--sans) }
