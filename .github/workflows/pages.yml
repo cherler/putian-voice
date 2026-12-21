@@ -24,10 +24,10 @@ jobs:
         with:
           node-version: 24
       - run: npm ci
-      - run: node --test tests/voice.test.mjs tests/ecs-relay.test.mjs
+      - run: node --test tests/voice.test.mjs tests/ecs-relay.test.mjs tests/short-phrases.test.mjs
       - run: npm run build:pages
       - run: npx playwright install --with-deps --only-shell chromium
-      - run: node --test tests/studio-browser.test.mjs
+      - run: node --test tests/studio-browser.test.mjs tests/book-browser.test.mjs
       - uses: actions/upload-pages-artifact@v4
         with:
           path: dist-pages

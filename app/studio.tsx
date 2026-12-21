@@ -177,7 +177,12 @@ export default function Studio({ directBailian }: { directBailian?: typeof trans
         <a className="brand" href="#desk" aria-label="莆声翻译台">
           <span className="brand-mark"><AudioLines aria-hidden size={24} /></span>莆声
         </a>
-        <nav aria-label="主导航"><a href="#desk" aria-current="page">翻译台</a><a href="#phrases">常用句</a></nav>
+        <nav aria-label="主导航">
+          <a href="#desk" aria-current="page">翻译台</a>
+          {pages && <a className="book-link" href={location.pathname.endsWith('/studio') ? '/#book' : './book.html'}
+            target="_blank" rel="noreferrer">短句本</a>}
+          <a href="#phrases">常用句</a>
+        </nav>
         <button className="quiet settings" disabled={!accounts.ready} onClick={() => setSettings('xfyun')}>
           <Settings2 size={16} />接入设置
         </button>

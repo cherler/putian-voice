@@ -1,0 +1,52 @@
+.lexicon { max-width: 1060px }
+.lexicon .back { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; text-decoration: none; font-size: .92rem }
+.lexicon .mast-copy h1 { font-size: clamp(1.9rem,4vw,2.9rem) }
+.lexicon .mast-copy p { font-size: .92rem }
+.book-grid { margin-top: 24px; display: grid; grid-template-columns: 36% minmax(0,1fr); gap: clamp(20px,3vw,46px); align-items: start }
+.word-search { display: flex; align-items: center; gap: 8px; border: 1px solid #adc7b8; border-radius: 10px; padding: 9px 13px; color: var(--pine); background: white }
+.word-search:focus-within { box-shadow: 0 0 0 2px #c4d9c8 }
+.word-search input { min-width: 0; flex: 1; outline: none; border: none; font-size: 1rem }
+.word-search button { padding: 4px }
+.book-grid nav { display: flex; flex-wrap: wrap; gap: 5px; margin: 15px 0 }
+.book-grid nav button { padding: 5px 11px; font-size: .9rem; border-radius: 20px; color: var(--muted) }
+.book-grid nav [aria-pressed=true] { background: var(--pine); color: white }
+.word-list { max-height: max(390px,calc(100dvh - 385px)); overflow: auto; scrollbar-width: thin; padding: 2px }
+.word-list button { width: 100%; padding: 14px 10px; gap: 6px; border-bottom: 1px solid var(--line); justify-content: start; text-align: left }
+.word-list small { margin-left: auto; color: var(--muted); font-weight: 400; white-space: nowrap }
+.word-list button:hover, .word-list [aria-pressed=true] { background: #e0eee3; border-radius: 8px; color: var(--pine); font-weight: 650 }
+.word-list button:focus-visible { outline-offset: -3px }
+.pick-mobile { display: none }
+.reading { background: white; border: 1px solid var(--line); border-radius: 15px; padding: clamp(17px,3vw,35px); overflow-wrap: anywhere }
+.reading-title { padding-bottom: 18px; border-bottom: 2px solid var(--pine) }
+.reading-title small { color: var(--orange); font-size: .92rem; letter-spacing: .08em }
+.reading h2 { font: 700 clamp(1.8rem,3vw,2.25rem)/1.3 var(--serif); margin-top: 6px }
+.source { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 16px 0; border-bottom: 1px solid var(--line) }
+.source b { font: 700 1.4rem/1.6 var(--serif); margin-right: 10px }
+.source div span { background: var(--pale); color: var(--pine); padding: 3px 7px; border-radius: 4px; font-size: .88rem }
+.source p { color: #275e52; font: 1rem/1.6 var(--mono) }
+.source small, .source time, .reading-note, .personal p { display: block; margin-top: 6px; font-size: .85rem; color: var(--muted) }
+.source a { text-decoration: none; text-align: right; white-space: nowrap; font-weight: 600; font-size: .94rem; padding: 7px 0 7px 9px }
+.source a span { display: flex; align-items: center; gap: 4px }
+.source a:hover { text-decoration: underline }
+.source time { font: .82rem var(--mono); letter-spacing: .03em; margin-top: 5px }
+.reading-note { margin: 12px 0 22px }
+.personal { border-radius: 9px; background: #eef5ef; padding: 12px 15px; font-size: .9rem }
+.personal summary { font-weight: 650; color: var(--pine); cursor: pointer }
+.personal [role=alert] { color: var(--orange) }
+.rec-actions, .saved { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; margin-top: 10px }
+.personal audio { display: block; width: 100%; height: 42px; margin-top: 10px }
+.who { display: flex; gap: 10px; margin: 14px 0; flex-wrap: wrap }
+.who label { flex: 1 0 105px }
+.who select, .pick-mobile { width: 100%; margin-top: 6px; padding: 9px 7px; background: white; border-radius: 7px; border: 1px solid #b3c8b9 }
+.saved { border-top: 1px solid #c4d9c8; padding-top: 10px }
+.saved strong { margin-right: auto }
+.saved button { color: var(--orange); padding: 7px 0 }
+@media(max-width:710px) {
+  .book-grid { display: block; margin-top: 15px }
+  .word-list { display: none }
+  .pick-mobile { display: block; margin: 6px 0 14px; font-weight: 600 }
+  .book-grid nav { margin: 10px 0; gap: 3px }
+  .book-grid nav button { font-size: .86rem; min-height: 34px; padding: 4px 9px }
+  .lexicon .mast-copy p { font-size: .79rem }
+  .lexicon .coast { inset: 0 0 0 40%; opacity: .64 }
+}

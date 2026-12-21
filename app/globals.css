@@ -122,6 +122,14 @@ button {
   color: var(--pine);
   font-weight: 650;
 }
+.topbar nav a.book-link { color: var(--pine); font-weight: 650 }
+.topbar nav a.book-link::after {
+  content: ''; display: inline-block; width: 6px; height: 6px;
+  background: #c36d48; border-radius: 50%; margin-left: 3px; vertical-align: top;
+}
+@media (max-width: 450px) {
+  .topbar nav:has(.book-link) > a:first-child { display: none }
+}
 .settings {
   margin-left: auto;
 }

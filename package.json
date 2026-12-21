@@ -13,7 +13,11 @@
     "test:studio": "npm run build:pages && node --test tests/studio-browser.test.mjs",
     "start": "node --import ./scripts/sites-env.mjs ./node_modules/wrangler/bin/wrangler.js dev --config dist/server/wrangler.json --local --persist-to .wrangler/state --ip 127.0.0.1 --inspector-port 0",
     "lint": "eslint . --ignore-pattern dist --ignore-pattern .next",
-    "db:generate": "drizzle-kit generate"
+    "db:generate": "drizzle-kit generate",
+    "build:speech": "vite build --config vite.speech.config.ts",
+    "speech": "npm run build:speech && work/speech/venv/bin/python speech/server.py",
+    "test:speech": "node scripts/speech-report.mjs",
+    "audit:speech": "work/speech/venv/bin/python speech/corpus.py"
   },
   "dependencies": {
     "@base-ui/react": "^1.7.0",

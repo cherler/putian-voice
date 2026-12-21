@@ -24,5 +24,8 @@ export default defineConfig({
       },
     },
   ],
-  build: { outDir: path('./dist-pages/'), emptyOutDir: true, assetsInlineLimit: 0, sourcemap: false },
+  build: {
+    outDir: path('./dist-pages/'), emptyOutDir: true, assetsInlineLimit: 0, sourcemap: false,
+    rollupOptions: { input: { index: path('./static-site/index.html'), book: path('./static-site/book.html') } },
+  },
 })

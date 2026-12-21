@@ -1,0 +1,168 @@
+.short {
+  max-width: 1060px;
+  width: min(1060px, calc(100% - 64px));
+}
+.short .topbar {
+  height: 68px;
+  gap: 36px;
+}
+.short .topbar > a:not(.brand) {
+  font-size: .9rem;
+  text-decoration: none;
+  color: var(--muted);
+}
+.short .prior { margin-left: auto }
+.short .masthead { min-height: 148px }
+.short .mast-copy { padding: 22px 32px }
+.short .mast-copy h1 { font-size: clamp(2rem,4vw,2.9rem) }
+.short .mast-copy p, .short h2, .short-head, .short .take, .short .saying,
+.short .short-head > div {
+  display: flex;
+  align-items: center;
+}
+.short .mast-copy p { gap: 7px; font-size: .9rem }
+.pair {
+  margin: 20px 0 26px;
+  border-radius: 16px;
+  background: white;
+  border: 1px solid var(--line);
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0,1fr));
+}
+.short h2 { gap: 12px; font: 700 1.28rem/1.45 var(--serif) }
+.short h2 svg { color: #739286 }
+.lane { padding: 22px 25px 24px; min-width: 0 }
+.lane + .lane { border-left: 1px solid var(--line) }
+.lane .display, .short-input { height: 114px; margin-top: 15px }
+.lane .display-top { font-size: .78rem; color: #d8e8df; font-variant-numeric: tabular-nums }
+.short-input { position: relative }
+.short-input textarea {
+  border: 1px solid #baccc3;
+  background: #fbfcfb;
+  font: 1.07rem/1.55 var(--sans);
+  padding: 16px 36px 12px 16px;
+  width: 100%;
+  height: 100%;
+  resize: none;
+  border-radius: 9px;
+  color: inherit;
+}
+.short-input textarea::placeholder { font-size: .95rem; color: #60756b }
+.short-input > button { position: absolute; right: 6px; top: 10px; padding: 8px }
+.lane .record-row { flex-wrap: wrap }
+.lane .record-btn:not(.recording) { background: var(--pine); border-color: var(--pine) }
+.short .take { justify-content: space-between; gap: 6px; padding: 13px 0 0 }
+.short .take + .take { margin-top: 11px; border-top: 1px dashed #c7dace }
+.short .take b { display: block; font: 700 1.55rem/1.35 var(--serif); overflow-wrap: anywhere }
+.short .take small { display: block; font-size: .89rem; color: var(--muted); margin: 4px 0 0 }
+.short .origin { font-size: .76rem; color: var(--muted); text-underline-offset: 3px }
+.short .take-play {
+  flex: none;
+  background: #e5f3e9;
+  border-radius: 20px;
+  font-weight: 600;
+  font-size: .9rem;
+  color: var(--pine);
+  min-height: 40px;
+  padding: 7px 12px;
+}
+.short .take-play[aria-pressed=true] { background: var(--pine); color: white }
+.short .response:not(:empty) {
+  margin-top: 20px;
+  border-top: 1px solid var(--line);
+  padding-top: 3px;
+}
+.short .candidates > small, .no-match { display: block; color: var(--orange); margin-top: 12px; font-size: .9rem }
+.short-book { padding: 0 5px }
+.short-head { gap: 26px; margin-bottom: 12px; flex-wrap: wrap }
+.short-head > div { flex-wrap: wrap; gap: 5px }
+.short-head button { border-radius: 18px; min-height: 34px; padding: 4px 13px; color: var(--muted); font-size: .93rem }
+.short-head [aria-pressed=true] { background: #dcece1; color: var(--pine); font-weight: 650 }
+.sayings { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 0 38px }
+.short .saying {
+  border-top: 1px solid var(--line);
+  gap: 12px;
+  min-height: 59px;
+  padding: 8px 4px;
+  justify-content: start;
+  text-align: left;
+}
+.short .saying > span {
+  flex: none;
+  width: 32px;
+  height: 32px;
+  display: grid;
+  place-items: center;
+  background: white;
+  color: var(--pine);
+  border-radius: 50%;
+  box-shadow: 0 0 0 1px #d5e2dc;
+}
+.saying:hover > span, .saying:focus-visible > span { background: var(--pine); color: white }
+.saying small { margin-left: auto; text-align: right; color: #506e63; font-size: .93rem }
+.short-book details { margin: 17px 0; color: var(--muted); font-size: .85rem }
+.short-book summary { cursor: pointer; display: inline-flex; gap: 6px; align-items: center; min-height: 38px }
+.short-book details p { max-width: 46em }
+.short a:hover { text-decoration: underline }
+@media (max-width: 840px) {
+  .short { width: calc(100% - 28px) }
+  .lane { padding: 16px }
+  .short .record-row button { font-size: .88rem; padding: 8px 10px }
+  .short .record-row { gap: 6px }
+  .sayings { gap: 0 18px }
+}
+@media (max-width: 710px) {
+  .short .topbar { height: 58px; gap: 18px }
+  .short .topbar > a:not(.brand) { font-size: .82rem }
+  .short .masthead { min-height: 108px }
+  .short .mast-copy { padding: 18px }
+  .short .mast-copy p { margin-top: 7px; font-size: .8rem }
+  .short .coast { inset: 0 0 0 48%; opacity: .54 }
+  .pair, .sayings { grid-template-columns: minmax(0,1fr) }
+  .pair { margin: 13px 0 21px }
+  .lane + .lane { border-left: 0; border-top: 1px solid var(--line) }
+  .short h2 { font-size: 1.15rem }
+  .lane .display, .short-input { margin-top: 10px; height: 91px }
+  .lane .wave { height: 46px }
+  .lane .record-row { margin-top: 10px }
+  .short-head { display: block }
+  .short .short-head > div { margin-top: 8px; gap: 3px; justify-content: flex-start }
+  .short-head button { font-size: .88rem; padding: 5px 10px; min-height: 38px }
+  .short .saying { gap: 9px; min-height: 55px; font-size: .93rem }
+  .saying small { font-size: .86rem }
+}
+@media (max-width: 360px) {
+  .short .topbar > a:nth-child(2) { display: none }
+  .short .record-row button { padding: 5px; gap: 5px }
+  .short-head button { padding: 5px 6px }
+}
+.short .remember, .short .native-audio { margin-top: 12px; font-size: .9rem }
+.short .remember summary { width: fit-content; color: var(--pine); cursor: pointer; padding: 6px 0 }
+.short .remember form { padding-top: 6px }
+.short .remember label { display: block; margin-bottom: 10px }
+.short .remember input[type=text] {
+  border: 1px solid #baccc3;
+  border-radius: 8px;
+  display: block;
+  width: 100%;
+  padding: 9px;
+  margin-top: 6px;
+  font-size: 1rem;
+}
+.short .remember input[type=checkbox] { accent-color: var(--pine); vertical-align: middle }
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto } }
+.short .collect { padding: 0 12px; background: #f3f8f4; border-radius: 9px }
+.short .collect summary { min-height: 38px; line-height: 26px; width: 100% }
+.short .collect[open] { padding-bottom: 12px }
+.short .collect p { color: var(--muted); line-height: 1.6; margin-bottom: 8px }
+.short .collect select {
+  display: block; background: white; color: inherit; width: 100%; min-width: 0;
+  border: 1px solid #baccc3; border-radius: 7px; min-height: 36px; font-size: 1rem;
+}
+.short .collect-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 10px }
+.short .collect-actions, .short .own-take { display: flex; gap: 6px; flex-wrap: wrap }
+.short .own-take { margin-top: 8px; border-top: 1px solid var(--line) }
+.short .own-take button { display: inline-flex; align-items: center; gap: 6px; min-height: 40px; color: var(--pine) }
+.short .own-take button:first-child { margin-right: auto }
+.short .own-take button:last-child { color: var(--orange) }
+.short .take > div { min-width: 0; overflow-wrap: anywhere }
